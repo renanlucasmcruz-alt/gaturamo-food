@@ -137,6 +137,7 @@ function trackView() {
   <h3 style="margin:0;font-size:22px">${o.status === 'recusado' ? 'Pedido recusado' : done ? 'Pedido #' + o.number + ' concluído' : 'Pedido #' + o.number + ' enviado!'}</h3>
   <p class="note" style="margin:6px 0 0">${o.status === 'recusado' ? 'A loja não conseguiu aceitar seu pedido agora.' + (wa ? ' Fale com ela pelo WhatsApp.' : '') : done ? 'Obrigado por pedir na ' + esc(st.name) + '!' : esc(st.name) + (st.eta ? ' · previsão ' + esc(st.eta) : '') + '. Esta página atualiza sozinha.'}</p>
   ${o.status !== 'recusado' ? `<div class="tl">${flow.map((f, i) => `<div class="${i < idx || done && i === idx ? 'done' : i === idx ? 'now' : ''}"><i>${i < idx || done && i === idx ? '✓' : i + 1}</i><span>${f[1]}</span></div>`).join('')}</div>` : ''}
+  ${S.priceNote ? `<p class="errbox" style="background:var(--warns);color:#78350f;text-align:left">${esc(S.priceNote)}</p>` : ''}
   ${code && o.status !== 'recusado' ? (o.paid ? `<div class="pixbox paid"><b>Pix recebido ✓ ${R(o.total)}</b><div class="note">A loja confirmou o pagamento.</div></div>`
       : `<div class="pixbox"><b>Pague ${R(o.total)} com Pix</b><div class="note">Escaneie o QR Code ou copie o código e cole no app do seu banco.</div><div class="qrw">${qrSvg(code, 200)}</div><code>${esc(code)}</code><button data-a="copypix">Copiar código Pix</button> <span class="note" id="pixmsg"></span><div class="note pxwait" style="margin-top:8px"><span class="spin"></span>Aguardando a loja confirmar o pagamento…</div>${wa ? `<a class="wabtn" href="${esc(wa)}" target="_blank" rel="noopener">Enviar comprovante no WhatsApp</a>` : ''}</div>`) : ''}
   ${o.status === 'saiu' ? `<div class="pixbox" style="border:2px solid var(--ok);margin-top:10px"><b>${esc(o.courier || 'O motoboy')} saiu com seu pedido 🛵</b><div class="note">${esc(fmtAddr(o.address))}</div></div>` : ''}
@@ -175,7 +176,9 @@ function goTrack(tok) { S.trackTok = tok; S.track = null; S.screen = 'track'; hi
 async function placeOrder() {
   keepForm(); S.err = ''; S.busy = true; renderKeep(); saveMe();
   const items = S.cart.map(l => { const p = PB(l.pid); return { product_id: l.pid, qty: l.q, note: l.obs || '', choices: Object.entries(l.sel || {}).flatMap(([gi, opts]) => opts.map(o => ({ group: groups(p)[gi].name, option: o }))) }; });
-  const troco = S.pay === 'cash' && S.troco ? toCents(S.troco) : null;
+  const troco = S.pay === 'cash' && S.troco.trim() ? toCents(S.troco) : null;
+  const expected = cartSub() + fee();
+  if (troco !== null && (!isFinite(troco) || troco < expected)) { S.busy = false; S.err = !isFinite(troco) ? 'Valor para troco inválido. Digite só o número, ex.: 100' : `O valor para troco (${R(troco)}) é menor que o total (${R(expected)}). Deixe em branco se não precisa de troco.`; renderKeep(); return; }
   const payload = { mode: S.mode, payment: S.pay, customer_name: S.name.trim(), customer_phone: S.phone.trim(), notes: S.notes.trim(), items,
     zone_id: S.mode === 'entrega' ? S.zone : null, address: S.mode === 'entrega' ? S.addr : null, change_for: troco && isFinite(troco) ? troco : null };
   const { data, error } = await sb.rpc('place_order', { p_slug: SLUG, p_order: payload });
@@ -183,6 +186,7 @@ async function placeOrder() {
   if (error) { S.err = errMsg(error); await loadStore(); renderKeep(); return; }
   const list = myOrders(); list.unshift({ t: data.token, n: data.number, at: Date.now() }); ls(OK, JSON.stringify(list.slice(0, 10)));
   S.cart = []; saveCart(); S.notes = ''; S.troco = '';
+  S.priceNote = data.total !== expected ? `A loja atualizou o preço de algum item enquanto você montava o pedido. Total confirmado: ${R(data.total)}.` : '';
   goTrack(data.token);
 }
 document.addEventListener('click', e => {
@@ -207,7 +211,7 @@ document.addEventListener('click', e => {
   if (a === 'pay') { S.pay = b.dataset.p; renderKeep(); return; }
   if (a === 'place') { placeOrder(); return; }
   if (a === 'goTrack') { goTrack(b.dataset.t); return; }
-  if (a === 'newo') { clearTimeout(pollT); S.screen = 'home'; S.trackTok = null; history.pushState(null, '', '?s=' + encodeURIComponent(SLUG)); if (S.st) render(); else boot(); return; }
+  if (a === 'newo') { S.priceNote = ''; clearTimeout(pollT); S.screen = 'home'; S.trackTok = null; history.pushState(null, '', '?s=' + encodeURIComponent(SLUG)); if (S.st) render(); else boot(); return; }
   if (a === 'copypix') { const c = document.querySelector('.pixbox code'); const m = $('#pixmsg'); const done = () => { if (m) m.textContent = 'Código copiado! Cole no app do banco.'; };
     if (navigator.clipboard) navigator.clipboard.writeText(c.textContent).then(done, () => { selectText(c); if (m) m.textContent = 'Selecionado: copie e cole no banco.'; }); else { selectText(c); if (m) m.textContent = 'Selecionado: copie e cole no banco.'; } return; }
 });

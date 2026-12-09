@@ -49,3 +49,4 @@ const fmtAddr = a => a ? [a.rua && (a.rua + (a.num ? ', ' + a.num : '')), a.comp
 const PAYN = { pix: 'Pix', card: 'Cartão na entrega', cash: 'Dinheiro' };
 const storeVars = s => `--em:${s.accent || '#ea580c'};--em2:color-mix(in srgb,${s.accent || '#ea580c'} 82%,#fff)`;
 const logoBg = s => `background:linear-gradient(135deg,${s.color1 || '#1c1917'},${s.color2 || '#ea580c'})`;
+const fmtPhone = p => { const d = String(p || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, ''); return d.length === 11 ? `(${d.slice(0,2)}) ${d.slice(2,7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0,2)}) ${d.slice(2,6)}-${d.slice(6)}` : String(p || ''); };

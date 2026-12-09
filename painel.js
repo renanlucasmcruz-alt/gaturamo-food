@@ -76,7 +76,7 @@ async function openStore(m) {
   chan = sb.channel('orders-' + st.id).on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: 'store_id=eq.' + st.id }, onOrderChange)
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'stores', filter: 'id=eq.' + st.id }, p => { Object.assign(S.st, p.new); topRefresh(); })
     .subscribe();
-  pollT = setInterval(() => loadOrders().then(() => softRender()), 45000);
+  pollT = setInterval(() => loadOrders().then(() => softRender()), 20000);
   tickT = setInterval(tick, 1000);
   render();
 }
@@ -160,7 +160,7 @@ function ordersView() {
   const ok = l.filter(o => o.status !== 'recusado'), fat = ok.reduce((s, o) => s + o.total, 0);
   return `<div class="headrow"><div><h1>Pedidos de hoje</h1><p class="note">${pl(ok.length, 'pedido', 'pedidos')} · ${R(fat)}${ok.length ? ' · ticket médio ' + R(Math.round(fat / ok.length)) : ''}</p></div></div>
   <div class="card" style="margin-top:14px;overflow-x:auto">${l.length ? `<table class="otab"><thead><tr><th>#</th><th>Hora</th><th>Cliente</th><th>Itens</th><th>Tipo</th><th>Pagamento</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>
-  ${l.map(o => `<tr><td><b>${o.number}</b></td><td>${hhmm(o.created_at)}</td><td>${esc(o.customer_name)}<div class="note">${esc(o.customer_phone)}</div></td><td>${esc((o.order_items || []).map(i => i.qty + 'x ' + i.name).join(', '))}</td><td>${o.mode === 'entrega' ? 'Entrega' + (o.zone_name ? '<div class="note">' + esc(o.zone_name) + '</div>' : '') : 'Retirada'}</td><td>${PAYN[o.payment]}${o.payment === 'pix' ? (o.paid ? ' <span class="pxo">pago</span>' : ' <span class="pxw">pendente</span>') : ''}</td><td><b>${R(o.total)}</b></td><td><span class="stb s-${o.status}">${STN()[o.status]}</span></td><td><button class="lnk" data-a="print" data-id="${o.id}">Comanda</button></td></tr>`).join('')}</tbody></table>` : '<p class="note">Nenhum pedido hoje ainda. Assim que um cliente pedir pelo link da loja, ele aparece aqui e na Cozinha.</p>'}</div>
+  ${l.map(o => `<tr><td><b>${o.number}</b></td><td>${hhmm(o.created_at)}</td><td>${esc(o.customer_name)}<div class="note">${esc(fmtPhone(o.customer_phone))}</div></td><td>${esc((o.order_items || []).map(i => i.qty + 'x ' + i.name).join(', '))}</td><td>${o.mode === 'entrega' ? 'Entrega' + (o.zone_name ? '<div class="note">' + esc(o.zone_name) + '</div>' : '') : 'Retirada'}</td><td>${PAYN[o.payment]}${o.payment === 'pix' ? (o.paid ? ' <span class="pxo">pago</span>' : ' <span class="pxw">pendente</span>') : ''}</td><td><b>${R(o.total)}</b></td><td><span class="stb s-${o.status}">${STN()[o.status]}</span></td><td><button class="lnk" data-a="print" data-id="${o.id}">Comanda</button></td></tr>`).join('')}</tbody></table>` : '<p class="note">Nenhum pedido hoje ainda. Assim que um cliente pedir pelo link da loja, ele aparece aqui e na Cozinha.</p>'}</div>
   ${linkCard()}`;
 }
 function linkCard() { const u = storeUrl(); return `<div class="card linkc" style="margin-top:14px"><div><h2>Link da sua loja</h2><p class="note">Coloque na bio do Instagram, no status do WhatsApp e imprima o QR Code no balcão e nas embalagens.</p><div class="cpy"><input class="f" readonly value="${esc(u)}" id="slink"><button class="btn" data-a="copy" data-t="slink">Copiar</button></div><div class="row" style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><a class="btn alt" href="${esc(u)}" target="_blank" rel="noopener">Abrir loja</a><button class="btn alt" data-a="printqr">Imprimir QR Code</button></div></div><div class="qrbox">${qrSvg(u, 150)}</div></div>`; }
@@ -265,8 +265,8 @@ function summaryView() {
   const days = [...Array(14)].map((_, i) => { const d = new Date(Date.now() - (13 - i) * 864e5); return [d, fat(day(d))]; }); const mx = Math.max(1, ...days.map(d => d[1]));
   const pend = S.orders.filter(o => o.payment === 'pix' && !o.paid && o.status !== 'recusado');
   const chan = { pix: 0, card: 0, cash: 0 }; d30.forEach(o => chan[o.payment] += o.total);
-  return `<div class="headrow"><div><h1>Resumo</h1><p class="note">Pedidos feitos pelo seu link nos últimos 30 dias.</p></div><button class="btn alt" data-a="reSum">Atualizar</button></div>
-  <div class="kpis">${kpi('Hoje', today, fat(yd))}${kpi('Últimos 7 dias', d7)}${kpi('Últimos 30 dias', d30)}${hasCost ? `<div class="kpi"><div class="note">Lucro bruto estimado (30 dias)</div><b>${R(sub(d30) - cost(d30))}</b><div class="note">margem ${sub(d30) ? Math.round((sub(d30) - cost(d30)) / sub(d30) * 100) : 0}% sobre os produtos</div></div>` : `<div class="kpi"><div class="note">Lucro estimado</div><b>—</b><div class="note">Preencha o custo dos produtos no Cardápio</div></div>`}</div>
+  return `<div class="headrow"><div><h1>Resumo</h1><p class="note">Pedidos feitos pelo seu link nos últimos 30 dias. Valores incluem a taxa de entrega e não contam pedidos recusados. O lucro estimado usa só os produtos (sem taxa de entrega) e o custo que você cadastrou.</p></div><button class="btn alt" data-a="reSum">Atualizar</button></div>
+  <div class="kpis">${kpi('Hoje', today, fat(yd))}${kpi('Últimos 7 dias', d7)}${kpi('Últimos 30 dias', d30)}${hasCost ? `<div class="kpi"><div class="note">Sobra após custo dos produtos (30 dias)</div><b>${R(sub(d30) - cost(d30))}</b><div class="note">${sub(d30) ? Math.round((sub(d30) - cost(d30)) / sub(d30) * 100) : 0}% das vendas, antes de aluguel, equipe e outras despesas</div></div>` : `<div class="kpi"><div class="note">Lucro estimado</div><b>—</b><div class="note">Preencha o custo dos produtos no Cardápio</div></div>`}</div>
   ${pend.length ? `<div class="card warnc" style="margin-top:14px"><b>${pl(pend.length, 'Pix aguardando confirmação', 'Pix aguardando confirmação')}</b> · ${R(pend.reduce((s, o) => s + o.total, 0))}<div class="note">${pend.map(o => '#' + o.number).join(', ')}: confira no banco e confirme na Cozinha.</div></div>` : ''}
   <div class="g2c"><div class="card" style="margin-top:14px"><h2>Faturamento por dia</h2><div class="bars">${days.map(([d, v]) => `<div class="bar" title="${d.toLocaleDateString('pt-BR')}: ${R(v)}"><i style="height:${Math.round(v / mx * 100)}%"></i><span>${d.getDate()}</span></div>`).join('')}</div></div>
   <div class="card" style="margin-top:14px"><h2>Mais vendidos (30 dias)</h2>${tops.length ? `<table class="otab"><tbody>${tops.map(([n, t], i) => `<tr><td>${i + 1}. ${esc(n)}</td><td>${t.q} un.</td><td><b>${R(t.v)}</b></td></tr>`).join('')}</tbody></table>` : '<p class="note">Ainda sem vendas.</p>'}
@@ -277,7 +277,7 @@ async function loadSummary() { const since = new Date(Date.now() - 30 * 864e5).t
 /* ---------- comanda / QR ---------- */
 function printOrder(id) {
   const o = S.orders.find(x => x.id === id); if (!o) return; const d = new Date(o.created_at);
-  $('#print').innerHTML = `<div class="rc"><div class="c"><b>${esc(S.st.name.toUpperCase())}</b></div><hr><div class="row"><b>PEDIDO #${o.number}</b><span>${d.toLocaleDateString('pt-BR')} ${hhmm(d)}</span></div><div>${esc(o.customer_name)} · ${esc(o.customer_phone)}</div><div><b>${o.mode === 'entrega' ? 'ENTREGA · ' + esc(o.zone_name || '') : 'RETIRADA'}</b></div>${o.mode === 'entrega' ? `<div>${esc(fmtAddr(o.address))}</div>` : ''}<hr>
+  $('#print').innerHTML = `<div class="rc"><div class="c"><b>${esc(S.st.name.toUpperCase())}</b></div><hr><div class="row"><b>PEDIDO #${o.number}</b><span>${d.toLocaleDateString('pt-BR')} ${hhmm(d)}</span></div><div>${esc(o.customer_name)} · ${esc(fmtPhone(o.customer_phone))}</div><div><b>${o.mode === 'entrega' ? 'ENTREGA · ' + esc(o.zone_name || '') : 'RETIRADA'}</b></div>${o.mode === 'entrega' ? `<div>${esc(fmtAddr(o.address))}</div>` : ''}<hr>
   ${(o.order_items || []).map(t => `<div class="row"><span>${t.qty}x ${esc(t.name)}</span><span>${R(t.unit_price * t.qty)}</span></div>${(t.options || []).length ? `<div style="padding-left:12px">${esc(t.options.join(', '))}</div>` : ''}${t.note ? `<div style="padding-left:12px"><b>OBS: ${esc(t.note)}</b></div>` : ''}`).join('')}
   ${o.notes ? `<hr><b>OBS: ${esc(o.notes)}</b>` : ''}<hr>${o.fee ? `<div class="row"><span>Entrega</span><span>${R(o.fee)}</span></div>` : ''}<div class="row"><b>TOTAL</b><b>${R(o.total)}</b></div><div>Pagamento: ${PAYN[o.payment]}${o.payment === 'pix' ? (o.paid ? ' (PAGO)' : ' (CONFERIR)') : ''}</div>${o.change_for ? `<div><b>LEVAR TROCO: ${R(o.change_for - o.total)}</b> (paga com ${R(o.change_for)})</div>` : ''}<hr><div class="c" style="font-size:11px">Pedido online · Gaturamo Food</div></div>`;
   document.body.classList.add('printing'); setTimeout(() => { window.print(); document.body.classList.remove('printing'); }, 50);
@@ -296,17 +296,20 @@ function softRender() { // não atrapalhar quem está digitando
   const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) { topRefresh(); return; }
   if (S.view === 'cozinha' || S.view === 'pedidos') render(); else topRefresh();
 }
-let toastT; function toast(t) { let el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2200); }
+let toastT; function toast(t) { let el = $('#toast'); el.classList.remove('undo'); el.textContent = t; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2200); }
+function undoToast(t, id, back) { const el = $('#toast'); el.innerHTML = `<span>${esc(t)}</span><button data-a="undo" data-id="${id}" data-to="${back}">Desfazer</button>`; el.classList.add('on', 'undo'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on', 'undo'), 7000); }
 
 /* ---------- ações ---------- */
-async function setStatus(id, to) {
+async function setStatus(id, to, undo) {
   const o = S.orders.find(x => x.id === id); if (!o) return;
-  if (to === 'recusado' && !confirm(`Recusar o pedido #${o.number}? O cliente verá "pedido recusado".`)) return;
-  const now = new Date().toISOString(); const row = { status: to };
-  if (to === 'preparo') row.accepted_at = now; if (to === 'pronto') row.ready_at = now; if (to === 'saiu') row.dispatched_at = now; if (to === 'entregue') row.delivered_at = now;
+  const pixOpen = o.payment === 'pix' && !o.paid;
+  if (!undo && to === 'recusado' && !confirm(`Recusar o pedido #${o.number}? O cliente verá "pedido recusado".` + (o.payment === 'pix' && o.paid ? `\n\nATENÇÃO: o Pix de ${R(o.total)} já foi confirmado. Devolva o dinheiro ao cliente.` : ''))) return;
+  if (!undo && (to === 'saiu' || to === 'entregue') && pixOpen && !confirm(`O Pix de ${R(o.total)} do pedido #${o.number} AINDA NÃO FOI CONFIRMADO.\n\nConfira no banco antes. ${to === 'saiu' ? 'Mandar o motoboy' : 'Entregar ao cliente'} mesmo assim?`)) return;
+  const row = { status: to };
   const prev = { ...o }; Object.assign(o, row); render();
   const { error } = await sb.from('orders').update(row).eq('id', id);
-  if (error) { Object.assign(o, prev); render(); toast('Não salvou: ' + errMsg(error)); }
+  if (error) { Object.assign(o, prev); toast(errMsg(error)); await loadOrders(); render(); return; }
+  if (!undo) undoToast(`#${o.number} → ${STN()[to]}`, id, prev.status); else toast(`#${o.number} voltou para ${STN()[prev.status === to ? to : to]}`);
 }
 async function patch(table, id, row, list) { const it = list.find(x => x.id === id); const prev = it ? { ...it } : null; if (it) Object.assign(it, row); const { error } = await sb.from(table).update(row).eq('id', id); if (error) { if (it) Object.assign(it, prev); toast('Não salvou: ' + errMsg(error)); render(); return false; } return true; }
 document.addEventListener('submit', e => {
@@ -314,7 +317,10 @@ document.addEventListener('submit', e => {
   if (e.target.id === 'joinf') return joinSubmit(e);
   if (e.target.id === 'pform') return saveProduct(e);
   if (e.target.id === 'sform') return saveStore(e);
-  if (e.target.classList.contains('cform')) { e.preventDefault(); const id = e.target.dataset.id, c = e.target.c.value.trim(); if (!c) return; S.courierFor = null; const o = S.orders.find(x => x.id === id); if (o) o.courier = c; sb.from('orders').update({ courier: c }).eq('id', id).then(() => setStatus(id, 'saiu')); }
+  if (e.target.classList.contains('cform')) { e.preventDefault(); const id = e.target.dataset.id, c = e.target.c.value.trim(); if (!c) return; const o = S.orders.find(x => x.id === id);
+    if (o && o.payment === 'pix' && !o.paid && !confirm(`O Pix de ${R(o.total)} do pedido #${o.number} AINDA NÃO FOI CONFIRMADO.\n\nConfira no banco antes. Mandar o motoboy mesmo assim?`)) return;
+    S.courierFor = null; if (o) o.courier = c; render();
+    sb.from('orders').update({ courier: c, status: 'saiu' }).eq('id', id).then(async ({ error }) => { if (error) { toast(errMsg(error)); await loadOrders(); } else if (o) { o.status = 'saiu'; undoToast(`#${o.number} → saiu com ${c}`, id, 'pronto'); } render(); }); }
 });
 document.addEventListener('click', async e => {
   const dd = $('#dd'); if (dd && !e.target.closest('.who')) dd.classList.add('hidden');
@@ -331,6 +337,7 @@ document.addEventListener('click', async e => {
     case 'joinNew': S.joining = true; S.msg = ''; render(); break;
     case 'toggleOpen': { const v = !S.st.is_open; const { error } = await sb.rpc('set_store_open', { p_store: S.st.id, p_open: v }); if (error) toast(errMsg(error)); else { S.st.is_open = v; render(); toast(v ? 'Loja aberta para pedidos' : 'Loja fechada'); } break; }
     case 'st': setStatus(id, b.dataset.to); break;
+    case 'undo': $('#toast').classList.remove('on', 'undo'); setStatus(id, b.dataset.to, true); break;
     case 'courier': S.courierFor = id; render(); setTimeout(() => { const i = document.querySelector('.cform input'); if (i) i.focus(); }, 30); break;
     case 'paid': { const o = S.orders.find(x => x.id === id); if (o && confirm(`Confirmar que o Pix de ${R(o.total)} do pedido #${o.number} caiu na conta?`)) { if (await patch('orders', id, { paid: true }, S.orders)) { render(); toast('Pix confirmado'); } } break; }
     case 'print': printOrder(id); break;

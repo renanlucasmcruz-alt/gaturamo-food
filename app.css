@@ -562,3 +562,8 @@ a.kb{text-decoration:none;text-align:center;display:inline-flex;align-items:cent
  @page{margin:6mm}
 }
 @media(max-width:820px){.opensw{order:2}.who{order:2;margin-left:auto}}
+#toast.undo{pointer-events:auto;display:flex;align-items:center;gap:14px;padding:8px 8px 8px 16px;font-size:15px}
+#toast.undo button{border:0;border-radius:9px;background:#FBBF24;color:#111827;font-weight:800;padding:9px 14px;font-size:14px}
+.ka .kb:first-child{flex:1 1 100%}
+.ka .kb{min-height:44px}
+@media(max-width:820px){.top .who .rst{max-width:46vw;overflow:hidden;text-overflow:ellipsis}}
