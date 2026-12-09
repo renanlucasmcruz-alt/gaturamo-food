@@ -157,8 +157,9 @@ document.addEventListener('click', async e => {
 document.addEventListener('input', e => {
   if (e.target.id === 'mq') { M.q = e.target.value; const pos = e.target.selectionStart; render(); const q = $('#mq'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } }
   if (e.target.id === 'mdisc' || e.target.dataset.pv !== undefined) { keepClose(); const t = M.tabs.find(x => x.id === M.tab); if (!t) return; const c = closeCalc(t);
+    const tt = document.querySelector('.msum.big b'); if (tt) tt.textContent = R(c.total);
     const st = $('#mstat'); if (st) { st.className = 'msum ' + (c.missing ? 'warn' : ''); st.innerHTML = `<span>${c.missing ? 'Falta' : c.change ? 'Troco' : 'Pago'}</span><b>${R(c.missing || c.change || c.paid)}</b>`; }
     const btn = document.querySelector('[data-m=doclose]'); const err = !isFinite(c.disc) || c.disc < 0 || c.disc > c.sub ? 'Desconto inválido' : c.missing ? `Faltam ${R(c.missing)}` : c.change > c.cash ? 'Só dinheiro pode ter troco. Ajuste os valores.' : '';
     if (btn) { btn.disabled = !!err; btn.textContent = err || 'Confirmar e fechar mesa'; } }
 });
-document.addEventListener('change', e => { if (e.target.id === 'msrv' || e.target.dataset.pm !== undefined || e.target.id === 'mdisc') { keepClose(); const y = scrollY; render(); scrollTo(0, y); } });
+document.addEventListener('change', e => { if (e.target.id === 'msrv' || e.target.dataset.pm !== undefined) { keepClose(); const y = scrollY; render(); scrollTo(0, y); } });

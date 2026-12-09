@@ -1,10 +1,10 @@
 /* Gaturamo Food — painel da equipe: cozinha ao vivo, cardápio, loja, equipe e resumo */
 const BASE = location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
-const S = { user: null, mems: [], mem: null, st: null, view: ls('gf-view') || 'cozinha', orders: [], cats: [], prods: [], costs: {}, zones: [],
+const S = { user: null, mems: [], mem: null, st: null, view: ls('gf-view') || 'hoje', orders: [], cats: [], prods: [], costs: {}, zones: [],
   authMode: 'entrar', msg: '', busy: false, recovery: false, edit: null, invites: null, team: null, sum: null, courierFor: null };
 const STORE_COLS = 'id,slug,name,segment,initials,color1,color2,accent,prep_label,eta,is_open,min_order,pickup_enabled,delivery_enabled,pix_key,pix_name,whatsapp,address,created_at,card_fee_pct,tables_count,hours,delivery_mode';
 const ROLEN = { dono: 'Dono', gerente: 'Gerente', cozinha: 'Cozinha' };
-const VIEWS = [['cozinha', 'Cozinha', ['dono', 'gerente', 'cozinha']], ['mesas', 'Mesas', ['dono', 'gerente', 'cozinha']], ['pedidos', 'Pedidos', ['dono', 'gerente', 'cozinha']], ['cardapio', 'Cardápio', ['dono', 'gerente']], ['resumo', 'Resumo', ['dono']], ['financeiro', 'Financeiro', ['dono']], ['loja', 'Loja', ['dono']], ['equipe', 'Equipe', ['dono']]];
+const VIEWS = [['hoje', 'Hoje', ['dono', 'gerente']], ['cozinha', 'Cozinha', ['dono', 'gerente', 'cozinha']], ['mesas', 'Mesas', ['dono', 'gerente', 'cozinha']], ['pedidos', 'Pedidos', ['dono', 'gerente', 'cozinha']], ['cardapio', 'Cardápio', ['dono', 'gerente']], ['resumo', 'Resumo', ['dono']], ['financeiro', 'Financeiro', ['dono']], ['loja', 'Loja', ['dono']], ['equipe', 'Equipe', ['dono']]];
 const can = v => S.mem && (VIEWS.find(x => x[0] === v) || [, , []])[2].includes(S.mem.role);
 const STN = () => ({ novo: 'Novo', preparo: (S.st && S.st.prep_label) || 'Em preparo', pronto: 'Pronto', saiu: 'Saiu para entrega', entregue: 'Entregue', recusado: 'Recusado' });
 const storeUrl = () => BASE + 'loja.html?s=' + encodeURIComponent(S.st.slug);
@@ -69,10 +69,10 @@ async function joinSubmit(e) {
 let chan = null, pollT = null, tickT = null;
 function unsub() { if (chan) { sb.removeChannel(chan); chan = null; } clearInterval(pollT); clearInterval(tickT); }
 async function openStore(m) {
-  unsub(); S.mem = m; ls('gf-store', m.store_id); S.invites = S.team = S.sum = null; F.d = null; F.modal = null; M.loaded = false; M.tab = null; M.screen = 'grid'; M.tabs = [];
+  unsub(); S.mem = m; ls('gf-store', m.store_id); S.invites = S.team = S.sum = null; S.more = false; F.d = null; F.modal = null; M.loaded = false; M.tab = null; M.screen = 'grid'; M.tabs = [];
   const { data: st, error } = await sb.from('stores').select(STORE_COLS).eq('id', m.store_id).single();
   if (error) { S.msg = errMsg(error); render(); return; }
-  S.st = st; if (!can(S.view)) S.view = 'cozinha';
+  S.st = st; if (!can(S.view)) S.view = can('hoje') ? 'hoje' : 'cozinha';
   await Promise.all([loadOrders(), loadMenu()]);
   chan = sb.channel('orders-' + st.id).on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: 'store_id=eq.' + st.id }, onOrderChange)
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'stores', filter: 'id=eq.' + st.id }, p => { Object.assign(S.st, p.new); topRefresh(); })
@@ -114,15 +114,90 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { do
 
 /* ---------- cabeçalho ---------- */
 function birdLogo(z) { return `<svg width="${z}" height="${z}" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#FBF7EF"/><g transform="translate(2 4)">${BIRD}</g></svg>`; }
-function topbar() {
-  const st = S.st, novos = S.orders.filter(o => o.status === 'novo').length;
-  return `<header class="top"><div class="brand">${birdLogo(32)}<span>${st ? esc(st.name) : 'Gaturamo Food'}</span></div>
-  ${st ? `<nav class="tabs">${VIEWS.filter(v => can(v[0])).map(v => `<a href="#${v[0]}" data-a="view" data-v="${v[0]}" class="${S.view === v[0] ? 'on' : ''}">${v[1]}${v[0] === 'cozinha' && novos ? `<b>${novos}</b>` : ''}</a>`).join('')}</nav>` : '<span style="margin-left:auto"></span>'}
-  ${st && ['dono', 'gerente'].includes(S.mem.role) ? `<button class="opensw ${st.is_open ? 'on' : ''}" data-a="toggleOpen" aria-pressed="${st.is_open}"><i></i>${st.is_open ? 'Aberta' : 'Fechada'}</button>` : ''}
-  <div class="who"><button class="rst" data-a="menu" aria-haspopup="true">${esc((S.mem && S.mem.display_name) || (S.user && S.user.email) || '')}${S.mem ? ' · ' + ROLEN[S.mem.role] : ''} ▾</button>
-  <div class="dd hidden" id="dd">${S.mems.length > 1 ? S.mems.map(m => `<button data-a="pick" data-id="${m.store_id}">${esc(m.stores.name)} <small>${ROLEN[m.role]}</small></button>`).join('') + '<hr>' : ''}<button data-a="joinNew">Entrar em outra loja</button>${st ? `<a href="${esc(storeUrl())}" target="_blank" rel="noopener">Abrir a loja do cliente ↗</a>` : ''}<button data-a="logout">Sair</button></div></div></header>`;
+const ICONS = {
+  hoje: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6h-5v6H4a1 1 0 0 1-1-1z"/>',
+  cozinha: '<path d="M12 22c4 0 7-3 7-7 0-4-3-6-4-9-1 3-3 4-4 4 0-2 0-4-2-6-1 4-5 6-5 11 0 4 4 7 8 7z"/>',
+  mesas: '<rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/>',
+  pedidos: '<path d="M6 2.5h12v19l-3-2-3 2-3-2-3 2z"/><path d="M9 7.5h6M9 11.5h6M9 15.5h3.5"/>',
+  cardapio: '<path d="M5 3.5h10.5A3.5 3.5 0 0 1 19 7v13.5H8.5A3.5 3.5 0 0 1 5 17z"/><path d="M9 8.5h6M9 12.5h6"/>',
+  resumo: '<path d="M3.5 3.5v17h17"/><path d="M7.5 15l4-4.5 3 3 5-6"/>',
+  financeiro: '<rect x="2.5" y="5.5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M16 15h2.5"/>',
+  loja: '<path d="M4 9.5 5.5 4h13L20 9.5"/><path d="M4.5 10v10.5h15V10"/><path d="M9.5 20.5v-5h5v5"/><path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/>',
+  equipe: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20c0-2.8-1.7-4.8-4.3-5.6"/>',
+  mais: '<circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/>',
+  ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  sair: '<path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l-4-4 4-4M6 12h10"/>',
+  troca: '<path d="M4 8h13l-3-3M20 16H7l3 3"/>',
+  cash: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/>', bag: '<path d="M5 8h14l-1 12.5H6z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/>',
+  ticket: '<path d="M4 7.5V5h16v2.5a2 2 0 0 0 0 4V14a2 2 0 0 0 0 4v1H4v-1a2 2 0 0 0 0-4v-2.5a2 2 0 0 0 0-4z"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  alert: '<path d="M12 3 2.5 20h19z"/><path d="M12 10v4.5M12 17.5v.2"/>', ok: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>'
+};
+const ico = (k, z = 20) => `<svg width="${z}" height="${z}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k] || ''}</svg>`;
+function navBadge(k) {
+  if (k === 'cozinha') { const n = S.orders.filter(o => o.status === 'novo').length; return n ? `<b class="nb">${n}</b>` : ''; }
+  if (k === 'mesas' && typeof M !== 'undefined') { const n = M.tabs.filter(t => S.orders.some(o => o.tab_id === t.id && o.status === 'pronto')).length; return n ? `<b class="nb y">${n}</b>` : ''; }
+  return '';
 }
-function topRefresh() { const t = document.querySelector('header.top'); if (t) t.outerHTML = topbar(); }
+const openSw = () => S.st && ['dono', 'gerente'].includes(S.mem.role) ? `<button class="opensw ${S.st.is_open ? 'on' : ''}" data-a="toggleOpen" aria-pressed="${S.st.is_open}"><i></i>${S.st.is_open ? 'Aberta' : 'Fechada'}</button>` : '';
+const avatar = () => { const n = (S.mem && S.mem.display_name) || (S.user && S.user.email) || '?'; return `<span class="av">${esc(n.trim()[0].toUpperCase())}</span>`; };
+function userMenu() {
+  return `<div class="dd hidden" id="dd">${S.mems.length > 1 ? S.mems.map(m => `<button data-a="pick" data-id="${m.store_id}">${ico('troca', 16)} ${esc(m.stores.name)} <small>${ROLEN[m.role]}</small></button>`).join('') + '<hr>' : ''}<button data-a="joinNew">${ico('troca', 16)} Entrar em outra loja</button>${S.st ? `<a href="${esc(storeUrl())}" target="_blank" rel="noopener">${ico('ext', 16)} Abrir a loja do cliente</a>` : ''}<button data-a="logout">${ico('sair', 16)} Sair</button></div>`;
+}
+function sideHTML() {
+  const st = S.st;
+  return `<aside class="side"><div class="sbrand">${birdLogo(38)}<div><b>${esc(st.name)}</b><small>Gaturamo Food</small></div></div>
+  <div class="sopen">${openSw()}</div>
+  <nav class="snav">${VIEWS.filter(v => can(v[0])).map(v => `<a href="#${v[0]}" data-a="view" data-v="${v[0]}" class="${S.view === v[0] ? 'on' : ''}">${ico(v[0])}<span>${v[1]}</span>${navBadge(v[0])}</a>`).join('')}</nav>
+  <div class="sfoot who"><button class="ubtn" data-a="menu" aria-haspopup="true">${avatar()}<span><b>${esc((S.mem && S.mem.display_name) || (S.user && S.user.email) || '')}</b><small>${ROLEN[S.mem.role]}</small></span>${ico('mais', 18)}</button>${userMenu()}</div></aside>`;
+}
+const MOB_MAIN = { dono: ['hoje', 'cozinha', 'mesas', 'pedidos'], gerente: ['hoje', 'cozinha', 'mesas', 'cardapio'], cozinha: ['cozinha', 'mesas', 'pedidos'] };
+function mtopHTML() { return `<header class="mtop">${birdLogo(32)}<b>${esc(S.st.name)}</b>${openSw()}</header>`; }
+function bnavHTML() {
+  const main = MOB_MAIN[S.mem.role] || ['cozinha'], label = k => (VIEWS.find(v => v[0] === k) || [, k])[1];
+  return `<nav class="bnav">${main.map(k => `<a href="#${k}" data-a="view" data-v="${k}" class="${S.view === k ? 'on' : ''}">${ico(k, 22)}<span>${label(k)}</span>${navBadge(k)}</a>`).join('')}<button data-a="more" class="${!main.includes(S.view) ? 'on' : ''}">${ico('mais', 22)}<span>Mais</span></button></nav>`;
+}
+function moreSheet() {
+  const main = MOB_MAIN[S.mem.role] || [];
+  return `<div class="msheet" data-a="moreClose"><div class="msbox"><div class="msgrab"></div><div class="msuser">${avatar()}<div><b>${esc((S.mem && S.mem.display_name) || S.user.email)}</b><small>${ROLEN[S.mem.role]} · ${esc(S.st.name)}</small></div></div>
+  <div class="msgrid">${VIEWS.filter(v => can(v[0]) && !main.includes(v[0])).map(v => `<a href="#${v[0]}" data-a="view" data-v="${v[0]}" class="${S.view === v[0] ? 'on' : ''}">${ico(v[0], 24)}<span>${v[1]}</span></a>`).join('')}</div>
+  <div class="mslist">${S.mems.length > 1 ? S.mems.filter(m => m.store_id !== S.st.id).map(m => `<button data-a="pick" data-id="${m.store_id}">${ico('troca', 18)} Trocar para ${esc(m.stores.name)}</button>`).join('') : ''}<a href="${esc(storeUrl())}" target="_blank" rel="noopener">${ico('ext', 18)} Abrir a loja do cliente</a><button data-a="joinNew">${ico('troca', 18)} Entrar em outra loja</button><button data-a="logout" class="red">${ico('sair', 18)} Sair</button></div></div></div>`;
+}
+function topbar() { return `<header class="jtop">${birdLogo(34)}<b>Gaturamo Food</b><span style="flex:1"></span>${S.user ? `<button class="btn alt" data-a="logout">Sair</button>` : ''}</header>`; }
+
+function topRefresh() { ['.side', '.mtop', '.bnav'].forEach(sel => { const el = document.querySelector(sel); if (el) el.outerHTML = sel === '.side' ? sideHTML() : sel === '.mtop' ? mtopHTML() : bnavHTML(); }); }
+
+/* ---------- hoje (painel inicial do dono e do gerente) ---------- */
+function todayView() {
+  if (typeof M !== 'undefined' && !M.loaded) { M.loaded = true; loadTabs().then(() => S.view === 'hoje' && render()); }
+  const now = new Date(), today = now.toDateString(), h = now.getHours();
+  const l = S.orders.filter(o => new Date(o.created_at).toDateString() === today && o.status !== 'recusado');
+  const fat = l.reduce((t, o) => t + o.total, 0), n = l.length;
+  const live = S.orders.filter(o => ['novo', 'preparo', 'pronto', 'saiu'].includes(o.status));
+  const pix = S.orders.filter(o => o.payment === 'pix' && !o.paid && o.status !== 'recusado');
+  const waiting = S.orders.filter(o => o.status === 'novo' && Date.now() - new Date(o.created_at) > 5 * 60000);
+  const tabs = typeof M !== 'undefined' ? M.tabs : [];
+  const readyT = tabs.filter(t => S.orders.some(o => o.tab_id === t.id && o.status === 'pronto'));
+  const alerts = [];
+  if (!S.st.is_open) alerts.push(['alert', 'A loja está <b>fechada</b>. Clientes veem o cardápio, mas não conseguem pedir.', 'toggleOpen', 'Abrir agora']);
+  if (waiting.length) alerts.push(['clock', `${pl(waiting.length, 'pedido espera', 'pedidos esperam')} aceite há mais de 5 minutos.`, 'view:cozinha', 'Ver cozinha']);
+  if (pix.length) alerts.push(['cash', `${pl(pix.length, 'Pix aguardando', 'Pix aguardando')} confirmação · ${R(pix.reduce((t, o) => t + o.total, 0))}.`, 'view:cozinha', 'Conferir']);
+  if (readyT.length) alerts.push(['mesas', `${readyT.map(t => 'Mesa ' + esc(t.table_label)).join(', ')} com prato pronto para levar.`, 'view:mesas', 'Ver mesas']);
+  const top = {}; l.forEach(o => (o.order_items || []).forEach(i => { top[i.name] = (top[i.name] || 0) + i.qty; }));
+  const tops = Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 5), mx = tops.length ? tops[0][1] : 1;
+  const recent = [...S.orders].filter(o => new Date(o.created_at).toDateString() === today).sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 7);
+  const name = ((S.mem && S.mem.display_name) || '').split(' ')[0];
+  const kpi = (icon, label, val, sub, tone = '') => `<div class="tk2 ${tone}"><span class="ti">${ico(icon, 20)}</span><div class="tkl">${label}</div><div class="tv">${val}</div><div class="ts">${sub}</div></div>`;
+  return `<div class="hero2"><div><div class="hdate">${(d => d.charAt(0).toUpperCase() + d.slice(1))(now.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }))}</div><h1>${h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'}${name ? ', ' + esc(name) : ''}</h1></div>
+  <a class="btn alt" href="${esc(storeUrl())}" target="_blank" rel="noopener">${ico('ext', 16)}&nbsp; Ver minha loja</a></div>
+  <div class="tkpis">${kpi('cash', 'Vendas hoje', R(fat), n ? pl(n, 'pedido', 'pedidos') : 'nenhum pedido ainda', 'blue')}${kpi('ticket', 'Ticket médio', n ? R(Math.round(fat / n)) : '—', 'por pedido')}${kpi('cozinha', 'Em andamento', String(live.length), live.length ? live.filter(o => o.status === 'novo').length + ' novos · ' + live.filter(o => o.status === 'saiu').length + ' na rua' : 'tudo em dia', live.some(o => o.status === 'novo') ? 'warm' : '')}${kpi('mesas', 'Mesas ocupadas', String(tabs.length), S.st.tables_count ? 'de ' + S.st.tables_count + ' mesas' : 'comandas abertas')}</div>
+  <div class="tgrid"><div class="tcol">
+    <section class="card2"><h2>Precisa da sua atenção</h2>${alerts.length ? alerts.map(([i, t, act, bl]) => `<div class="alrt">${ico(i, 20)}<p>${t}</p><button class="btn alt sm" ${act.startsWith('view:') ? `data-a="view" data-v="${act.slice(5)}"` : `data-a="${act}"`}>${bl}</button></div>`).join('') : `<div class="calm">${ico('ok', 22)}<span>Tudo certo por aqui. Nenhuma pendência agora.</span></div>`}</section>
+    <section class="card2"><div class="ch"><h2>Pedidos de hoje</h2><button class="lnk" data-a="view" data-v="pedidos">Ver todos</button></div>${recent.length ? `<div class="feed">${recent.map(o => `<div class="fi"><span class="fn">#${o.number}</span><div class="fw"><b>${o.mode === 'mesa' ? 'Mesa ' + esc(o.table_label || '') : esc(o.customer_name)}</b><small>${hhmm(o.created_at)} · ${o.mode === 'mesa' ? 'salão' : o.mode === 'entrega' ? 'entrega' : 'retirada'} · ${pl((o.order_items || []).reduce((t, i) => t + i.qty, 0), 'item', 'itens')}</small></div><span class="stb s-${o.status}">${o.status === 'entregue' && o.mode === 'mesa' ? 'Na mesa' : STN()[o.status]}</span><b class="fv">${R(o.total)}</b></div>`).join('')}</div>` : `<div class="empty2">${birdLogo(56)}<p><b>Ainda sem pedidos hoje.</b><br>Divulgue o link da loja no Instagram e no WhatsApp.</p></div>`}</section>
+  </div><div class="tcol">
+    <section class="card2"><h2>Mais vendidos hoje</h2>${tops.length ? tops.map(([n, q]) => `<div class="tbar"><div class="tbl"><span>${esc(n)}</span><b>${q}</b></div><i style="width:${Math.max(6, q / mx * 100)}%"></i></div>`).join('') : '<p class="note">Aparece aqui assim que sair o primeiro pedido.</p>'}</section>
+    ${linkCard()}
+  </div></div>`;
+}
 
 /* ---------- cozinha ---------- */
 const age = o => Math.max(0, Math.floor((Date.now() - new Date(o.status === 'novo' ? o.created_at : (o.accepted_at || o.created_at))) / 1000));
@@ -314,13 +389,14 @@ function printQR() { const u = storeUrl(); $('#print').innerHTML = `<div class="
 function body() {
   if (!S.user || S.recovery) return authView();
   if (!S.st || S.joining) return joinView();
-  const v = can(S.view) ? S.view : 'cozinha';
-  return topbar() + (S.callApp ? callAppModal() : '') + `<main class="v-${v}">${{ cozinha: kitchenView, mesas: mesasView, pedidos: ordersView, cardapio: menuView, loja: storeView, equipe: teamView, resumo: summaryView, financeiro: finView }[v]()}</main>`;
+  const v = can(S.view) ? S.view : (can('hoje') ? 'hoje' : 'cozinha');
+  const page = { hoje: todayView, cozinha: kitchenView, mesas: mesasView, pedidos: ordersView, cardapio: menuView, loja: storeView, equipe: teamView, resumo: summaryView, financeiro: finView }[v]();
+  return `<div class="shell">${sideHTML()}<div class="mainw">${mtopHTML()}${S.callApp ? callAppModal() : ''}<main class="v-${v}">${page}</main></div>${bnavHTML()}${S.more ? moreSheet() : ''}</div>`;
 }
 function render() { const y = scrollY; const a = document.activeElement; $('#app').innerHTML = body(); scrollTo(0, y); }
 function softRender() { // não atrapalhar quem está digitando
   const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) { topRefresh(); return; }
-  if (['cozinha', 'pedidos', 'mesas'].includes(S.view)) render(); else topRefresh();
+  if (['hoje', 'cozinha', 'pedidos', 'mesas'].includes(S.view)) render(); else topRefresh();
 }
 let toastT; function toast(t) { let el = $('#toast'); el.classList.remove('undo'); el.textContent = t; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2200); }
 function undoToast(t, id, back) { const el = $('#toast'); el.innerHTML = `<span>${esc(t)}</span><button data-a="undo" data-id="${id}" data-to="${back}">Desfazer</button>`; el.classList.add('on', 'undo'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on', 'undo'), 7000); }
@@ -352,10 +428,12 @@ document.addEventListener('click', async e => {
   const dd = $('#dd'); if (dd && !e.target.closest('.who')) dd.classList.add('hidden');
   const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, id = b.dataset.id;
   if (b.tagName === 'A' && a === 'view') e.preventDefault();
-  if ((a === 'mclose' || a === 'closeApp') && e.target !== b && !e.target.closest('button[data-a=' + a + ']')) return;
+  if ((a === 'mclose' || a === 'closeApp' || a === 'moreClose') && e.target !== b && !e.target.closest('button[data-a=' + a + ']')) return;
   switch (a) {
     case 'am': S.authMode = b.dataset.m; S.msg = ''; render(); break;
-    case 'view': S.view = b.dataset.v; ls('gf-view', S.view); history.replaceState(null, '', '#' + S.view); render(); scrollTo(0, 0); break;
+    case 'more': S.more = true; render(); break;
+    case 'moreClose': S.more = false; render(); break;
+    case 'view': S.more = false; S.view = b.dataset.v; ls('gf-view', S.view); history.replaceState(null, '', '#' + S.view); render(); scrollTo(0, 0); break;
     case 'menu': $('#dd').classList.toggle('hidden'); break;
     case 'logout': await sb.auth.signOut(); ls('gf-store', null); break;
     case 'pick': { const m = S.mems.find(x => x.store_id === id); if (m) openStore(m); break; }
