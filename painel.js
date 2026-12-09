@@ -2,6 +2,7 @@
 const BASE = location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
 const S = { user: null, mems: [], mem: null, st: null, view: ls('gf-view') || 'cozinha', orders: [], cats: [], prods: [], costs: {}, zones: [],
   authMode: 'entrar', msg: '', busy: false, recovery: false, edit: null, invites: null, team: null, sum: null, courierFor: null };
+const STORE_COLS = 'id,slug,name,segment,initials,color1,color2,accent,prep_label,eta,is_open,min_order,pickup_enabled,delivery_enabled,pix_key,pix_name,whatsapp,address,created_at,card_fee_pct,tables_count,hours';
 const ROLEN = { dono: 'Dono', gerente: 'Gerente', cozinha: 'Cozinha' };
 const VIEWS = [['cozinha', 'Cozinha', ['dono', 'gerente', 'cozinha']], ['mesas', 'Mesas', ['dono', 'gerente', 'cozinha']], ['pedidos', 'Pedidos', ['dono', 'gerente', 'cozinha']], ['cardapio', 'Cardápio', ['dono', 'gerente']], ['resumo', 'Resumo', ['dono']], ['financeiro', 'Financeiro', ['dono']], ['loja', 'Loja', ['dono']], ['equipe', 'Equipe', ['dono']]];
 const can = v => S.mem && (VIEWS.find(x => x[0] === v) || [, , []])[2].includes(S.mem.role);
@@ -69,7 +70,7 @@ let chan = null, pollT = null, tickT = null;
 function unsub() { if (chan) { sb.removeChannel(chan); chan = null; } clearInterval(pollT); clearInterval(tickT); }
 async function openStore(m) {
   unsub(); S.mem = m; ls('gf-store', m.store_id); S.invites = S.team = S.sum = null; F.d = null; F.modal = null; M.loaded = false; M.tab = null; M.screen = 'grid'; M.tabs = [];
-  const { data: st, error } = await sb.from('stores').select('*').eq('id', m.store_id).single();
+  const { data: st, error } = await sb.from('stores').select(STORE_COLS).eq('id', m.store_id).single();
   if (error) { S.msg = errMsg(error); render(); return; }
   S.st = st; if (!can(S.view)) S.view = 'cozinha';
   await Promise.all([loadOrders(), loadMenu()]);
