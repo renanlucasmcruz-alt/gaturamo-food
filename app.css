@@ -567,3 +567,17 @@ a.kb{text-decoration:none;text-align:center;display:inline-flex;align-items:cent
 .ka .kb:first-child{flex:1 1 100%}
 .ka .kb{min-height:44px}
 @media(max-width:820px){.top .who .rst{max-width:46vw;overflow:hidden;text-overflow:ellipsis}}
+/* financeiro */
+.mpick{display:flex;align-items:center;gap:10px}.mpick b{min-width:150px;text-align:center}.mpick .btn{padding:8px 14px;font-size:18px}
+.ftabs{display:flex;gap:4px;margin-top:14px;overflow-x:auto;border-bottom:1px solid var(--line)}
+.ftabs button{border:0;background:none;padding:10px 14px;font-weight:800;font-size:14px;color:var(--mut);border-bottom:3px solid transparent;white-space:nowrap}
+.ftabs button.on{color:var(--ink);border-bottom-color:var(--em)}
+.dre td:nth-child(2){text-align:right;font-weight:700;white-space:nowrap}.dre td:nth-child(3){text-align:right;width:60px}
+.dre tr.tot td{border-top:2px solid var(--ink);font-weight:800}.dre tr.big td{font-size:17px}
+.otab tr.late td{background:#FEF2F2}
+.g5{display:grid;grid-template-columns:150px 1fr 1fr 1fr auto;gap:10px;align-items:end;margin-top:10px}.g5 .f{max-width:none}.g5 .btn{padding:12px 18px}
+@media(max-width:800px){.g5{grid-template-columns:1fr 1fr}}
+.hrs{display:grid;gap:8px;margin-top:10px}.hr{display:grid;grid-template-columns:150px 120px auto 120px;gap:10px;align-items:center}.hr .f{max-width:none;padding:8px 10px}
+@media(max-width:600px){.hr{grid-template-columns:1fr 1fr auto 1fr}}
+.pedit{position:relative}.pedit .fx{position:absolute;top:14px;right:14px}
+#fpur label,#fexp label,#fstaff label{display:block}

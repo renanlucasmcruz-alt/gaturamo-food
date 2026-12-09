@@ -3,7 +3,7 @@ const BASE = location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
 const S = { user: null, mems: [], mem: null, st: null, view: ls('gf-view') || 'cozinha', orders: [], cats: [], prods: [], costs: {}, zones: [],
   authMode: 'entrar', msg: '', busy: false, recovery: false, edit: null, invites: null, team: null, sum: null, courierFor: null };
 const ROLEN = { dono: 'Dono', gerente: 'Gerente', cozinha: 'Cozinha' };
-const VIEWS = [['cozinha', 'Cozinha', ['dono', 'gerente', 'cozinha']], ['pedidos', 'Pedidos', ['dono', 'gerente', 'cozinha']], ['cardapio', 'Cardápio', ['dono', 'gerente']], ['resumo', 'Resumo', ['dono']], ['loja', 'Loja', ['dono']], ['equipe', 'Equipe', ['dono']]];
+const VIEWS = [['cozinha', 'Cozinha', ['dono', 'gerente', 'cozinha']], ['pedidos', 'Pedidos', ['dono', 'gerente', 'cozinha']], ['cardapio', 'Cardápio', ['dono', 'gerente']], ['resumo', 'Resumo', ['dono']], ['financeiro', 'Financeiro', ['dono']], ['loja', 'Loja', ['dono']], ['equipe', 'Equipe', ['dono']]];
 const can = v => S.mem && (VIEWS.find(x => x[0] === v) || [, , []])[2].includes(S.mem.role);
 const STN = () => ({ novo: 'Novo', preparo: (S.st && S.st.prep_label) || 'Em preparo', pronto: 'Pronto', saiu: 'Saiu para entrega', entregue: 'Entregue', recusado: 'Recusado' });
 const storeUrl = () => BASE + 'loja.html?s=' + encodeURIComponent(S.st.slug);
@@ -68,7 +68,7 @@ async function joinSubmit(e) {
 let chan = null, pollT = null, tickT = null;
 function unsub() { if (chan) { sb.removeChannel(chan); chan = null; } clearInterval(pollT); clearInterval(tickT); }
 async function openStore(m) {
-  unsub(); S.mem = m; ls('gf-store', m.store_id); S.invites = S.team = S.sum = null;
+  unsub(); S.mem = m; ls('gf-store', m.store_id); S.invites = S.team = S.sum = null; F.d = null; F.modal = null;
   const { data: st, error } = await sb.from('stores').select('*').eq('id', m.store_id).single();
   if (error) { S.msg = errMsg(error); render(); return; }
   S.st = st; if (!can(S.view)) S.view = 'cozinha';
@@ -289,7 +289,7 @@ function body() {
   if (!S.user || S.recovery) return authView();
   if (!S.st || S.joining) return joinView();
   const v = can(S.view) ? S.view : 'cozinha';
-  return topbar() + `<main class="v-${v}">${{ cozinha: kitchenView, pedidos: ordersView, cardapio: menuView, loja: storeView, equipe: teamView, resumo: summaryView }[v]()}</main>`;
+  return topbar() + `<main class="v-${v}">${{ cozinha: kitchenView, pedidos: ordersView, cardapio: menuView, loja: storeView, equipe: teamView, resumo: summaryView, financeiro: finView }[v]()}</main>`;
 }
 function render() { const y = scrollY; const a = document.activeElement; $('#app').innerHTML = body(); scrollTo(0, y); }
 function softRender() { // não atrapalhar quem está digitando
