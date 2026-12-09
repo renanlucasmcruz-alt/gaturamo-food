@@ -2,7 +2,7 @@
 const BASE = location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
 const S = { user: null, mems: [], mem: null, st: null, view: ls('gf-view') || 'cozinha', orders: [], cats: [], prods: [], costs: {}, zones: [],
   authMode: 'entrar', msg: '', busy: false, recovery: false, edit: null, invites: null, team: null, sum: null, courierFor: null };
-const STORE_COLS = 'id,slug,name,segment,initials,color1,color2,accent,prep_label,eta,is_open,min_order,pickup_enabled,delivery_enabled,pix_key,pix_name,whatsapp,address,created_at,card_fee_pct,tables_count,hours';
+const STORE_COLS = 'id,slug,name,segment,initials,color1,color2,accent,prep_label,eta,is_open,min_order,pickup_enabled,delivery_enabled,pix_key,pix_name,whatsapp,address,created_at,card_fee_pct,tables_count,hours,delivery_mode';
 const ROLEN = { dono: 'Dono', gerente: 'Gerente', cozinha: 'Cozinha' };
 const VIEWS = [['cozinha', 'Cozinha', ['dono', 'gerente', 'cozinha']], ['mesas', 'Mesas', ['dono', 'gerente', 'cozinha']], ['pedidos', 'Pedidos', ['dono', 'gerente', 'cozinha']], ['cardapio', 'Cardápio', ['dono', 'gerente']], ['resumo', 'Resumo', ['dono']], ['financeiro', 'Financeiro', ['dono']], ['loja', 'Loja', ['dono']], ['equipe', 'Equipe', ['dono']]];
 const can = v => S.mem && (VIEWS.find(x => x[0] === v) || [, , []])[2].includes(S.mem.role);
@@ -135,6 +135,7 @@ function ticket(o) {
   else if (o.status === 'preparo') act = `<button class="kb" data-a="st" data-id="${o.id}" data-to="pronto">Marcar como pronto</button>`;
   else if (o.status === 'pronto' && o.mode === 'mesa') act = `<button class="kb g" data-a="st" data-id="${o.id}" data-to="entregue">Levado à mesa ${esc(o.table_label || '')}</button>`;
   else if (o.status === 'pronto' && o.mode === 'retirada') act = `<button class="kb g" data-a="st" data-id="${o.id}" data-to="entregue">Cliente retirou</button>`;
+  else if (o.status === 'pronto' && S.st.delivery_mode === 'app') act = `<button class="kb" data-a="callApp" data-id="${o.id}">Chamar entregador</button>`;
   else if (o.status === 'pronto') act = S.courierFor === o.id ? `<form class="cform" data-id="${o.id}"><input class="f" name="c" placeholder="Nome do motoboy" list="couriers" required autofocus maxlength="40"><button class="kb">Saiu</button></form>` : `<button class="kb" data-a="courier" data-id="${o.id}">Despachar motoboy</button>`;
   else if (o.status === 'saiu') act = `<button class="kb g" data-a="st" data-id="${o.id}" data-to="entregue">Entregue</button>`;
   return `<div class="tk ${o.status === 'saiu' ? '' : cls}${fresh.has(o.id) ? ' newin' : ''}"><div class="th"><b>#${o.number}</b><span class="tm" data-id="${o.id}">${o.status === 'saiu' ? hhmm(o.dispatched_at || o.created_at) : mmss(s)}</span></div>
@@ -156,6 +157,26 @@ function kitchenView() {
   <datalist id="couriers">${couriers().map(c => `<option value="${esc(c)}">`).join('')}</datalist>`;
 }
 function tick() { const c = $('#clock'); if (c) c.textContent = hhmm(new Date()); document.querySelectorAll('.tm[data-id]').forEach(el => { const o = S.orders.find(x => x.id === el.dataset.id); if (o && o.status !== 'saiu') el.textContent = mmss(age(o)); }); }
+
+/* ---------- entregador por aplicativo ---------- */
+const DEL_APPS = [['Uber', 'https://m.uber.com/'], ['99', 'https://99app.com/99-entrega/'], ['iFood', 'https://portal.ifood.com.br/']];
+function callAppModal() {
+  const o = S.orders.find(x => x.id === S.callApp); if (!o) return '';
+  const txt = callText(o);
+  return `<div class="modal" data-a="closeApp"><div class="card pedit"><button class="lnk fx" data-a="closeApp" aria-label="Fechar">✕</button><h2>Chamar entregador · #${o.number}</h2>
+  <p class="note">Peça a entrega no app de sua preferência com os dados abaixo. ${o.payment === 'pix' && !o.paid ? '<b style="color:var(--red)">O Pix deste pedido ainda não foi confirmado.</b>' : 'Pagamento já resolvido: o entregador não cobra nada.'}</p>
+  <pre class="calltxt" id="calltxt">${esc(txt)}</pre>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="copyCall">Copiar dados</button>${DEL_APPS.map(([n, u]) => `<a class="btn alt" href="${u}" target="_blank" rel="noopener">Abrir ${n}</a>`).join('')}</div>
+  <h2 style="margin-top:18px">Entregador a caminho?</h2><p class="note" style="margin-top:0">Marque por qual app saiu. O cliente vê "saiu para entrega".</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">${DEL_APPS.map(([n]) => `<button class="kb" style="flex:1" data-a="sentApp" data-app="${n}">Saiu com ${n}</button>`).join('')}<button class="kb n" style="flex:1" data-a="sentApp" data-app="Outro app">Outro</button></div></div></div>`;
+}
+function callText(o) {
+  const st = S.st, a = o.address || {};
+  return [`COLETA: ${st.name}${st.address ? ' · ' + st.address : ''}${st.whatsapp ? ' · ' + fmtPhone(st.whatsapp) : ''}`,
+    `ENTREGA: ${[a.rua && (a.rua + (a.num ? ', ' + a.num : '')), a.comp, o.zone_name].filter(Boolean).join(' · ')}${a.ref ? ' (Ref.: ' + a.ref + ')' : ''}`,
+    `CLIENTE: ${o.customer_name} · ${fmtPhone(o.customer_phone)}`,
+    `PEDIDO #${o.number} · ${(o.order_items || []).reduce((t, i) => t + i.qty, 0)} itens · ${o.payment === 'pix' ? 'NÃO COBRAR NADA: pago via Pix' : 'COBRAR ' + R(o.total) + ' (' + PAYN[o.payment] + ')'}`].join('\n');
+}
 
 /* ---------- pedidos (histórico) ---------- */
 function ordersView() {
@@ -226,6 +247,7 @@ function storeView() {
   <p class="note" style="font-size:12.5px">O cliente recebe um QR Code e um Pix copia e cola já com o valor do pedido. O dinheiro cai direto na sua conta, sem taxa. Confira o pagamento no banco e toque em <b>Confirmar Pix</b> na cozinha.</p>
   <label><span class="lbl">Endereço (para retirada)</span><input class="f" name="address" value="${esc(st.address || '')}" maxlength="140"></label>
   <div class="tg"><label><input type="checkbox" name="delivery_enabled" ${st.delivery_enabled ? 'checked' : ''}> Faz entrega</label><label><input type="checkbox" name="pickup_enabled" ${st.pickup_enabled ? 'checked' : ''}> Cliente pode retirar</label></div>
+  <div class="lbl">Quem faz as entregas?</div><div class="dmode"><label class="${st.delivery_mode !== 'app' ? 'on' : ''}"><input type="radio" name="delivery_mode" value="proprio" ${st.delivery_mode !== 'app' ? 'checked' : ''}><b>Motoboy próprio</b><small>Aceita Pix, cartão e dinheiro na entrega</small></label><label class="${st.delivery_mode === 'app' ? 'on' : ''}"><input type="radio" name="delivery_mode" value="app" ${st.delivery_mode === 'app' ? 'checked' : ''}><b>Aplicativo de entrega</b><small>Uber, 99 ou iFood Envios. Entrega só com Pix pago antes</small></label></div>
   <p class="amsg" id="smsg"></p><button class="btn">Salvar alterações</button></form>
   <div class="card" style="margin-top:14px"><div class="ch"><h2>Bairros e taxas de entrega</h2><button class="btn alt" data-a="addZ">+ Bairro</button></div>
   <table class="stack ed"><thead><tr><th>Bairro</th><th>Taxa (R$)</th><th>Tempo (min)</th><th>Ativo</th><th></th></tr></thead><tbody>${S.zones.map(z => `<tr><td><input class="f" data-zn="${z.id}" value="${esc(z.name)}" maxlength="50" style="max-width:none"></td><td><input class="f" data-zf="${z.id}" value="${centsIn(z.fee)}" inputmode="decimal"></td><td><input class="f" data-zm="${z.id}" value="${z.minutes || ''}" inputmode="numeric"></td><td><button class="mini-sw ${z.active ? 'on' : ''}" data-a="zAct" data-id="${z.id}" aria-pressed="${z.active}" aria-label="Ativo"></button></td><td><button class="lnk red" data-a="zDel" data-id="${z.id}">Excluir</button></td></tr>`).join('')}</tbody></table>
@@ -235,7 +257,8 @@ async function saveStore(e) {
   e.preventDefault(); const f = e.target, m = $('#smsg'); const mo = toCents(f.min_order.value);
   const row = { name: f.name.value.trim(), initials: f.initials.value.trim().toUpperCase() || null, color1: f.color1.value, color2: f.color2.value, accent: f.accent.value, eta: f.eta.value.trim() || null, prep_label: f.prep_label.value.trim() || null,
     min_order: isFinite(mo) && mo >= 0 ? mo : 0, whatsapp: f.whatsapp.value.trim() || null, pix_key: f.pix_key.value.trim() || null, pix_name: f.pix_name.value.trim() || null, address: f.address.value.trim() || null,
-    delivery_enabled: f.delivery_enabled.checked, pickup_enabled: f.pickup_enabled.checked };
+    delivery_enabled: f.delivery_enabled.checked, pickup_enabled: f.pickup_enabled.checked, delivery_mode: f.delivery_mode.value };
+  if (row.delivery_mode === 'app' && row.delivery_enabled && !row.pix_key) { m.textContent = 'Entrega por aplicativo exige chave Pix (o entregador não cobra). Preencha a chave Pix.'; return; }
   if (!row.delivery_enabled && !row.pickup_enabled) { m.textContent = 'Ative entrega ou retirada (ou os dois).'; return; }
   if (row.pix_key && normPixKey(row.pix_key) === row.pix_key.trim() && !/@|^[0-9a-f-]{36}$/i.test(row.pix_key) && !/^\d{11}$|^\d{14}$|^\+\d{12,13}$/.test(row.pix_key.replace(/\s/g, ''))) { m.textContent = 'Chave Pix com formato estranho. Use CNPJ/CPF só com números, e-mail, celular com DDD ou chave aleatória.'; return; }
   m.textContent = 'Salvando…'; const { error } = await sb.from('stores').update(row).eq('id', S.st.id);
@@ -292,7 +315,7 @@ function body() {
   if (!S.user || S.recovery) return authView();
   if (!S.st || S.joining) return joinView();
   const v = can(S.view) ? S.view : 'cozinha';
-  return topbar() + `<main class="v-${v}">${{ cozinha: kitchenView, mesas: mesasView, pedidos: ordersView, cardapio: menuView, loja: storeView, equipe: teamView, resumo: summaryView, financeiro: finView }[v]()}</main>`;
+  return topbar() + (S.callApp ? callAppModal() : '') + `<main class="v-${v}">${{ cozinha: kitchenView, mesas: mesasView, pedidos: ordersView, cardapio: menuView, loja: storeView, equipe: teamView, resumo: summaryView, financeiro: finView }[v]()}</main>`;
 }
 function render() { const y = scrollY; const a = document.activeElement; $('#app').innerHTML = body(); scrollTo(0, y); }
 function softRender() { // não atrapalhar quem está digitando
@@ -329,7 +352,7 @@ document.addEventListener('click', async e => {
   const dd = $('#dd'); if (dd && !e.target.closest('.who')) dd.classList.add('hidden');
   const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, id = b.dataset.id;
   if (b.tagName === 'A' && a === 'view') e.preventDefault();
-  if (a === 'mclose' && e.target !== b && !e.target.closest('button[data-a=mclose]')) return;
+  if ((a === 'mclose' || a === 'closeApp') && e.target !== b && !e.target.closest('button[data-a=' + a + ']')) return;
   switch (a) {
     case 'am': S.authMode = b.dataset.m; S.msg = ''; render(); break;
     case 'view': S.view = b.dataset.v; ls('gf-view', S.view); history.replaceState(null, '', '#' + S.view); render(); scrollTo(0, 0); break;
@@ -340,6 +363,14 @@ document.addEventListener('click', async e => {
     case 'joinNew': S.joining = true; S.msg = ''; render(); break;
     case 'toggleOpen': { const v = !S.st.is_open; const { error } = await sb.rpc('set_store_open', { p_store: S.st.id, p_open: v }); if (error) toast(errMsg(error)); else { S.st.is_open = v; render(); toast(v ? 'Loja aberta para pedidos' : 'Loja fechada'); } break; }
     case 'st': setStatus(id, b.dataset.to); break;
+    case 'callApp': S.callApp = id; render(); break;
+    case 'closeApp': S.callApp = null; render(); break;
+    case 'copyCall': { const t = $('#calltxt').textContent; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Dados copiados. Cole no app de entrega.'), () => { const r = document.createRange(); r.selectNodeContents($('#calltxt')); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r); toast('Selecionado: copie e cole no app'); }); break; }
+    case 'sentApp': { const oid = S.callApp, o = S.orders.find(x => x.id === oid), app = b.dataset.app;
+      if (o && o.payment === 'pix' && !o.paid && !confirm(`O Pix de ${R(o.total)} do pedido #${o.number} AINDA NÃO FOI CONFIRMADO. Mandar mesmo assim?`)) break;
+      S.callApp = null; if (o) o.courier = app; render();
+      const { error } = await sb.from('orders').update({ courier: app, status: 'saiu' }).eq('id', oid);
+      if (error) { toast(errMsg(error)); await loadOrders(); } else if (o) { o.status = 'saiu'; undoToast(`#${o.number} → saiu com ${app}`, oid, 'pronto'); } render(); break; }
     case 'undo': $('#toast').classList.remove('on', 'undo'); setStatus(id, b.dataset.to, true); break;
     case 'courier': S.courierFor = id; render(); setTimeout(() => { const i = document.querySelector('.cform input'); if (i) i.focus(); }, 30); break;
     case 'paid': { const o = S.orders.find(x => x.id === id); if (o && confirm(`Confirmar que o Pix de ${R(o.total)} do pedido #${o.number} caiu na conta?`)) { if (await patch('orders', id, { paid: true }, S.orders)) { render(); toast('Pix confirmado'); } } break; }

@@ -1,7 +1,7 @@
 /* Gaturamo Food — financeiro do dono: compras (manual e XML de NF-e), despesas, equipe, outras vendas e lucro real */
 const F = { month: new Date().toISOString().slice(0, 7), tab: 'visao', d: null, loading: false, modal: null, msg: '' };
-const EXP_CATS = ['Aluguel', 'Energia', 'Água', 'Gás', 'Internet e telefone', 'Contador', 'Impostos', 'Embalagens', 'Manutenção', 'Marketing', 'Equipe', 'Taxas e tarifas', 'Outros'];
-const VAR_CATS = ['Embalagens', 'Gás'];               // despesas que sobem e descem com as vendas
+const EXP_CATS = ['Aluguel', 'Energia', 'Água', 'Gás', 'Internet e telefone', 'Contador', 'Impostos', 'Embalagens', 'Manutenção', 'Marketing', 'Entregas por app', 'Equipe', 'Taxas e tarifas', 'Outros'];
+const VAR_CATS = ['Embalagens', 'Gás', 'Entregas por app'];               // despesas que sobem e descem com as vendas
 const SALE_CH = ['Balcão', 'iFood', '99Food', 'Telefone', 'Outros'];
 const WD = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 const PAYT = { mensal: 'Salário mensal', diaria: 'Diária', entrega: 'Por entrega (motoboy)' };
@@ -93,7 +93,7 @@ function finVisao() {
   ${row('Vendas (app, balcão e mesas)', c.app, '', c.appFee ? 'inclui ' + R(c.appFee) + ' de taxas de entrega' : '')}${c.other ? row('Vendas em outros canais', c.other) : ''}${c.tabDisc ? row('(−) Descontos dados nas mesas', -c.tabDisc) : ''}
   ${row('= Receita', c.revenue, 'tot', c.tabSrv ? 'os 10% de serviço (' + R(c.tabSrv) + ') não entram: são da equipe' : '')}
   ${row('(−) Compras de insumos, bebidas e embalagens', -c.purchases, '', 'pela data da nota')}
-  ${c.varExp ? row('(−) Gás e embalagens lançados como despesa', -c.varExp) : ''}
+  ${c.varExp ? row('(−) Gás, embalagens e entregas por app', -c.varExp) : ''}
   ${c.cardFee ? row(`(−) Maquininha (${String(st.card_fee_pct).replace('.', ',')}% do cartão)`, -c.cardFee, '', 'estimado') : ''}${c.otherFee ? row('(−) Comissões de outros canais', -c.otherFee) : ''}
   ${row('= Margem de contribuição', c.mc, 'tot', 'o que sobra de cada venda para pagar as contas fixas')}
   ${row('(−) Equipe', -c.staffExp)}${cats.map(([k, v]) => row('(−) ' + esc(k), -v)).join('')}

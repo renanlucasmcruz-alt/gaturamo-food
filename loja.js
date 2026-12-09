@@ -24,6 +24,7 @@ const cartSub = () => S.cart.reduce((s, l) => s + l.unit * l.q, 0);
 const cartQty = () => S.cart.reduce((s, l) => s + l.q, 0);
 const zoneObj = () => S.zones.find(z => z.id === S.zone);
 const fee = () => S.mode === 'entrega' && zoneObj() ? zoneObj().fee : 0;
+const appDel = () => S.st && S.st.delivery_mode === 'app' && S.mode === 'entrega';
 const minFee = () => S.zones.length ? Math.min(...S.zones.map(z => z.fee)) : 0;
 
 /* ---------- app instalável ---------- */
@@ -60,7 +61,7 @@ async function boot() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) loadStore().then(ok => ok && renderKeep()); });
 }
 async function loadStore() {
-  const { data: st, error } = await sb.from('stores').select('id,slug,name,segment,initials,color1,color2,accent,prep_label,eta,is_open,min_order,pickup_enabled,delivery_enabled,pix_key,pix_name,whatsapp,address').eq('slug', SLUG).maybeSingle();
+  const { data: st, error } = await sb.from('stores').select('id,slug,name,segment,initials,color1,color2,accent,prep_label,eta,is_open,min_order,pickup_enabled,delivery_enabled,pix_key,pix_name,whatsapp,address,delivery_mode').eq('slug', SLUG).maybeSingle();
   if (error) { fatal('Não foi possível abrir a loja', errMsg(error)); return false; }
   if (!st) { fatal('Loja não encontrada', 'Confira o link com a loja.'); return false; }
   const [c, p, z] = await Promise.all([
@@ -118,7 +119,7 @@ function sheetView() {
   <div class="foot"><div class="step"><button data-a="qm" aria-label="Menos">−</button><b>${S.qty}</b><button data-a="qp" aria-label="Mais">+</button></div><button class="cta" data-a="add" ${ok && open ? '' : 'disabled'}><span>${open ? (ok ? 'Adicionar' : 'Escolha as opções') : 'Loja fechada'}</span><span>${R(price)}</span></button></div></div>`;
   return h;
 }
-function cartNeed() { const st = S.st, sub = cartSub();
+function cartNeed() { const st = S.st, sub = cartSub(); if (appDel() && S.pay !== 'pix') return st.pix_key ? 'Escolha Pix para entrega' : 'Entrega indisponível: retire na loja';
   return !st.is_open ? 'Loja fechada' : sub < st.min_order ? 'Mínimo de ' + R(st.min_order) : S.mode === 'entrega' && !S.zone ? 'Escolha o bairro' : S.mode === 'entrega' && !(S.addr.rua.trim() && S.addr.num.trim()) ? 'Informe rua e número' : S.name.trim().length < 2 ? 'Informe seu nome' : S.phone.replace(/\D/g, '').length < 10 ? 'Informe seu WhatsApp' : ''; }
 function cartView() {
   const st = S.st;
@@ -134,10 +135,10 @@ function cartView() {
   <div class="lbl">Endereço de entrega</div><div style="display:grid;gap:8px"><input class="f" id="rua" value="${esc(S.addr.rua)}" placeholder="Rua ou avenida" autocomplete="address-line1" maxlength="120"><div style="display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px"><input class="f" id="num" value="${esc(S.addr.num)}" placeholder="Número" maxlength="20"><input class="f" id="comp" value="${esc(S.addr.comp)}" placeholder="Apto, casa, bloco" maxlength="80"></div><input class="f" id="ref" value="${esc(S.addr.ref)}" placeholder="Ponto de referência (ajuda o motoboy)" maxlength="120"></div>`
     : `<p class="note">Retirada no balcão${st.address ? ': ' + esc(st.address) : ''}.</p>`}
   <div class="lbl">Seus dados</div><div style="display:grid;gap:8px"><input class="f" id="nm" value="${esc(S.name)}" placeholder="Seu nome" autocomplete="name" maxlength="80"><input class="f" id="ph" value="${esc(S.phone)}" placeholder="WhatsApp com DDD" inputmode="tel" autocomplete="tel" maxlength="20"></div>
-  <div class="lbl">Pagamento</div><div class="pays">
+  <div class="lbl">Pagamento</div>${appDel() ? `<p class="note" style="margin:0 0 8px;font-size:12.5px">${st.pix_key ? 'As entregas desta loja são feitas por aplicativo parceiro, que não leva maquininha nem troco. Pague com Pix.' : 'Esta loja só entrega com pagamento por Pix, que ainda não está configurado. Escolha retirar na loja.'}</p>` : ''}<div class="pays">
    ${st.pix_key ? `<button class="pay ${S.pay === 'pix' ? 'on' : ''}" data-a="pay" data-p="pix"><i>PIX</i><span><b>Pix</b><small>Direto na conta da loja, sem taxa</small></span></button>` : ''}
-   <button class="pay ${S.pay === 'card' ? 'on' : ''}" data-a="pay" data-p="card"><i>▭</i><span><b>Cartão na ${S.mode === 'entrega' ? 'entrega' : 'retirada'}</b><small>Crédito ou débito na maquininha</small></span></button>
-   <button class="pay ${S.pay === 'cash' ? 'on' : ''}" data-a="pay" data-p="cash"><i>R$</i><span><b>Dinheiro</b><small>Informe se precisa de troco</small></span></button></div>
+   ${appDel() ? '' : `<button class="pay ${S.pay === 'card' ? 'on' : ''}" data-a="pay" data-p="card"><i>▭</i><span><b>Cartão na ${S.mode === 'entrega' ? 'entrega' : 'retirada'}</b><small>Crédito ou débito na maquininha</small></span></button>
+   <button class="pay ${S.pay === 'cash' ? 'on' : ''}" data-a="pay" data-p="cash"><i>R$</i><span><b>Dinheiro</b><small>Informe se precisa de troco</small></span></button>`}</div>
   ${S.pay === 'cash' ? `<input class="f" id="troco" style="margin-top:8px" value="${esc(S.troco)}" placeholder="Vai pagar com quanto? (para o troco)" inputmode="decimal">` : ''}
   <div class="lbl">Observação para a loja</div><input class="f" id="notes" value="${esc(S.notes)}" placeholder="Opcional" maxlength="300">
   <div class="sum"><div><span>Subtotal</span><span>${R(sub)}</span></div><div><span>Entrega</span><span>${S.mode === 'entrega' ? (S.zone ? R(fee()) : '—') : 'Retirada'}</span></div><div class="tot"><span>Total</span><span>${R(total)}</span></div></div>
@@ -225,11 +226,11 @@ document.addEventListener('click', e => {
   if (a === 'add') { const p = PB(S.prod); if (!selOk(p, S.sel)) return; const opts = Object.values(S.sel).flat(); const key = p.id + '|' + JSON.stringify(S.sel) + '|' + S.obs;
     const ex = S.cart.find(l => l.key === key); if (ex) ex.q = Math.min(50, ex.q + S.qty); else S.cart.push({ key, pid: p.id, n: p.name, q: S.qty, sel: S.sel, opts, obs: S.obs.trim(), unit: priceOf(p, S.sel) });
     saveCart(); S.screen = 'home'; renderKeep(); return; }
-  if (a === 'cart') { S.screen = 'cart'; S.err = ''; render(); return; }
+  if (a === 'cart') { S.screen = 'cart'; S.err = ''; if (appDel() && S.st.pix_key) S.pay = 'pix'; render(); return; }
   if (a === 'home') { S.screen = 'home'; render(); return; }
   if (a === 'cat') { S.cat = b.dataset.c; const el = document.getElementById('sec-' + b.dataset.c), sc = $('#sc'); if (el && sc) sc.scrollTo({ top: el.offsetTop - 64, behavior: 'smooth' }); document.querySelectorAll('#cats button').forEach(x => x.classList.toggle('on', x === b)); return; }
   if (a === 'lm' || a === 'lp') { const l = S.cart[+b.dataset.i]; if (!l) return; l.q += a === 'lp' ? 1 : -1; if (l.q < 1) S.cart.splice(+b.dataset.i, 1); l.q = Math.min(50, l.q); saveCart(); renderKeep(); return; }
-  if (a === 'mode') { S.mode = b.dataset.m; if (S.mode === 'retirada' && S.pay === 'card') {} renderKeep(); return; }
+  if (a === 'mode') { S.mode = b.dataset.m; if (appDel() && S.st.pix_key) S.pay = 'pix'; renderKeep(); return; }
   if (a === 'pay') { S.pay = b.dataset.p; renderKeep(); return; }
   if (a === 'place') { placeOrder(); return; }
   if (a === 'goTrack') { goTrack(b.dataset.t); return; }
