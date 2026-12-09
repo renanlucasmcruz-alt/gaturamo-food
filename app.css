@@ -611,3 +611,7 @@ body.staff .who .rst:before{content:none}
 .v-mesas{padding-bottom:90px}
 .trk .inst{margin:16px 0 0;text-align:left}
 .inst small b{display:inline}
+.ftabs{scrollbar-width:none}.ftabs::-webkit-scrollbar{display:none}
+.ftabs button{flex:none}
+.mcats button,.tabs a{flex-shrink:0}
+@media(max-width:600px){.mpick b{min-width:0}.mpick{width:100%;justify-content:space-between}}
