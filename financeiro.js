@@ -27,24 +27,27 @@ function hoursOf(h, m) { // horas e dias abertos no mês conforme o horário da 
 
 async function finLoad() {
   F.loading = true; const [a, b] = mRange(F.month), sid = S.st.id;
-  const [o, p, e, s, st] = await Promise.all([
+  const [o, p, e, s, st, tbs] = await Promise.all([
     sb.from('orders').select('id,status,total,subtotal,fee,payment,mode,courier,created_at,order_items(qty,unit_cost)').eq('store_id', sid).gte('created_at', a.toISOString()).lt('created_at', b.toISOString()).limit(10000),
     sb.from('fin_purchases').select('*,fin_purchase_items(*)').eq('store_id', sid).gte('issued_on', ymd(a)).lt('issued_on', ymd(b)).order('issued_on', { ascending: false }),
     sb.from('fin_expenses').select('*').eq('store_id', sid).gte('due_on', ymd(a)).lt('due_on', ymd(b)).order('due_on'),
     sb.from('fin_sales').select('*').eq('store_id', sid).gte('day', ymd(a)).lt('day', ymd(b)).order('day', { ascending: false }),
-    sb.from('fin_staff').select('*').eq('store_id', sid).order('created_at')]);
+    sb.from('fin_staff').select('*').eq('store_id', sid).order('created_at'),
+    sb.from('tabs').select('id,service,discount,total,payments,closed_at').eq('store_id', sid).eq('status', 'fechada').gte('closed_at', a.toISOString()).lt('closed_at', b.toISOString())]);
   const err = [o, p, e, s, st].find(x => x.error);
   F.loading = false;
   if (err) { F.d = null; F.msg = errMsg(err.error); render(); return; }
-  F.d = { orders: (o.data || []).filter(x => x.status !== 'recusado'), purchases: p.data || [], expenses: e.data || [], sales: s.data || [], staff: st.data || [] };
+  F.d = { orders: (o.data || []).filter(x => x.status !== 'recusado'), purchases: p.data || [], expenses: e.data || [], sales: s.data || [], staff: st.data || [], tabs: (tbs && tbs.data) || [] };
   render();
 }
 function finCalc() {
   const d = F.d, st = S.st;
   const app = d.orders.reduce((t, o) => t + o.total, 0), appFee = d.orders.reduce((t, o) => t + o.fee, 0), appSub = d.orders.reduce((t, o) => t + o.subtotal, 0);
   const other = d.sales.reduce((t, x) => t + x.amount, 0), otherFee = d.sales.reduce((t, x) => t + x.fee, 0);
-  const revenue = app + other;
-  const cardBase = d.orders.filter(o => o.payment === 'card').reduce((t, o) => t + o.total, 0);
+  const tabDisc = d.tabs.reduce((t, x) => t + x.discount, 0), tabSrv = d.tabs.reduce((t, x) => t + x.service, 0);
+  const revenue = app + other - tabDisc;
+  const tabCard = d.tabs.reduce((t, x) => t + (x.payments || []).filter(p => p.method === 'card').reduce((a, p) => a + p.amount, 0), 0);
+  const cardBase = d.orders.filter(o => o.payment === 'card').reduce((t, o) => t + o.total, 0) + tabCard;
   const cardFee = Math.round(cardBase * Number(st.card_fee_pct || 0) / 100);
   const purchases = d.purchases.reduce((t, x) => t + x.total, 0);
   const byCat = {}; d.expenses.forEach(x => byCat[x.category] = (byCat[x.category] || 0) + x.amount);
@@ -58,7 +61,7 @@ function finCalc() {
   const be = mcPct > 0 ? Math.round(fixed / (mcPct / 100)) : null;
   const theo = d.orders.reduce((t, o) => t + (o.order_items || []).reduce((a, i) => a + (i.unit_cost || 0) * i.qty, 0), 0);
   const unpaid = [...d.expenses.filter(x => !x.paid).map(x => ({ t: 'exp', n: x.description, v: x.amount, due: x.due_on })), ...d.purchases.filter(x => !x.paid).map(x => ({ t: 'pur', n: 'Compra · ' + (x.supplier || 'sem fornecedor'), v: x.total, due: x.due_on || x.issued_on }))].sort((a, b) => (a.due > b.due ? 1 : -1));
-  return { app, appFee, appSub, other, otherFee, revenue, cardFee, purchases, varExp, staffExp, fixedExp, byCat, variable, mc, mcPct, fixed, profit, hrs, days, be, theo, unpaid, nOrders: d.orders.length };
+  return { tabDisc, tabSrv, app, appFee, appSub, other, otherFee, revenue, cardFee, purchases, varExp, staffExp, fixedExp, byCat, variable, mc, mcPct, fixed, profit, hrs, days, be, theo, unpaid, nOrders: d.orders.length };
 }
 
 /* ---------- telas ---------- */
@@ -87,8 +90,8 @@ function finVisao() {
   <div class="kpi"><div class="note">Para empatar no mês</div><b>${c.be !== null ? R(c.be) : '—'}</b><div class="note">${c.be === null ? 'precisa de vendas e custos lançados' : c.days ? 'média de ' + R(Math.round(c.be / c.days)) + ' por dia aberto' : 'cadastre o horário em Horário e taxas'}</div></div>
   <div class="kpi"><div class="note">Contas a pagar no mês</div><b>${R(c.unpaid.reduce((t, u) => t + u.v, 0))}</b><div class="note">${pl(c.unpaid.length, 'conta em aberto', 'contas em aberto')}</div></div></div>
   <div class="g2c"><div class="card"><h2>Resultado de ${mLabel(F.month)}</h2><table class="otab dre"><tbody>
-  ${row('Vendas pelo app', c.app, '', c.appFee ? 'inclui ' + R(c.appFee) + ' de taxas de entrega' : '')}${c.other ? row('Vendas em outros canais', c.other) : ''}
-  ${row('= Receita', c.revenue, 'tot')}
+  ${row('Vendas (app, balcão e mesas)', c.app, '', c.appFee ? 'inclui ' + R(c.appFee) + ' de taxas de entrega' : '')}${c.other ? row('Vendas em outros canais', c.other) : ''}${c.tabDisc ? row('(−) Descontos dados nas mesas', -c.tabDisc) : ''}
+  ${row('= Receita', c.revenue, 'tot', c.tabSrv ? 'os 10% de serviço (' + R(c.tabSrv) + ') não entram: são da equipe' : '')}
   ${row('(−) Compras de insumos, bebidas e embalagens', -c.purchases, '', 'pela data da nota')}
   ${c.varExp ? row('(−) Gás e embalagens lançados como despesa', -c.varExp) : ''}
   ${c.cardFee ? row(`(−) Maquininha (${String(st.card_fee_pct).replace('.', ',')}% do cartão)`, -c.cardFee, '', 'estimado') : ''}${c.otherFee ? row('(−) Comissões de outros canais', -c.otherFee) : ''}

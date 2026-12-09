@@ -26,7 +26,27 @@ const zoneObj = () => S.zones.find(z => z.id === S.zone);
 const fee = () => S.mode === 'entrega' && zoneObj() ? zoneObj().fee : 0;
 const minFee = () => S.zones.length ? Math.min(...S.zones.map(z => z.fee)) : 0;
 
+/* ---------- app instalável ---------- */
+let installEvt = null;
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream;
+function setupApp() {
+  const add = (tag, attrs) => { const el = document.createElement(tag); Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v)); document.head.appendChild(el); };
+  add('link', { rel: 'manifest', href: 'm/' + SLUG + '.webmanifest' });
+  add('link', { rel: 'apple-touch-icon', href: 'm/' + SLUG + '-192.png' });
+  add('meta', { name: 'apple-mobile-web-app-capable', content: 'yes' });
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (S.st) renderKeep(); });
+  addEventListener('appinstalled', () => { ls('gf-inst-' + SLUG, 'ok'); installEvt = null; if (S.st) renderKeep(); });
+}
+const canOfferInstall = () => !isStandalone() && ls('gf-inst-' + SLUG) !== 'no' && ls('gf-inst-' + SLUG) !== 'ok' && (installEvt || isIOS());
+function installBanner(big) {
+  if (!S.st || !canOfferInstall()) return '';
+  const st = S.st, ios = !installEvt && isIOS();
+  return `<div class="inst${big ? ' big' : ''}"><div class="ai" style="${logoBg(st)}">${esc(st.initials || st.name.slice(0, 2).toUpperCase())}</div><div><b>${big ? 'Peça mais rápido da próxima vez' : 'Instale o app da ' + esc(st.name)}</b><small>${ios ? 'Toque em <b>Compartilhar</b> ⬆️ e depois em <b>Adicionar à Tela de Início</b>' : 'Abre direto no cardápio, sem procurar o link'}</small></div>${ios ? '' : '<button class="go" data-a="instDo">Instalar</button>'}<button class="no" data-a="instNo" aria-label="Agora não">×</button></div>`;
+}
 async function boot() {
+  setupApp();
   if (!SLUG) return fatal('Endereço incompleto', 'Abra o link que a loja enviou para você.');
   loadLocal();
   if (S.trackTok) { S.screen = 'track'; await pollTrack(true); }
@@ -75,6 +95,7 @@ function homeView() {
   <div class="meta"><span><i class="dot${st.is_open ? '' : ' off'}"></i>${st.is_open ? 'Aberto agora' : 'Fechado agora'}</span>${st.eta ? `<span>${esc(st.eta)}</span>` : ''}${st.delivery_enabled && S.zones.length ? `<span>Entrega a partir de ${R(minFee())}</span>` : ''}</div>
   <div class="pix">${st.pix_key ? '<span class="pill g">Pix sem taxa</span>' : ''}${st.min_order ? `<span class="pill">Pedido mínimo ${R(st.min_order)}</span>` : ''}${st.pickup_enabled ? '<span class="pill">Retirada no balcão</span>' : ''}</div></div>
   ${active && S.screen === 'home' ? `<button class="again" data-a="goTrack" data-t="${esc(active.t)}" style="width:calc(100% - 32px);text-align:left"><span class="ta" style="display:grid;place-items:center;background:var(--ems);color:var(--em);font-weight:800">#</span><div><b style="font-size:13.5px">Pedido #${active.n} em andamento</b><small>Toque para acompanhar</small></div><span style="color:var(--em);font-weight:800">Ver →</span></button>` : ''}
+  ${myOrders().length ? installBanner(false) : ''}
   ${st.is_open ? '' : '<div class="closed">A loja está fechada no momento. Você pode ver o cardápio, mas os pedidos abrem quando a loja abrir.</div>'}
   <label class="search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="q" placeholder="Buscar no cardápio" value="${esc(S.q)}" autocomplete="off" enterkeyhint="search"></label>`;
   if (!q && tops.length) h += `<div class="sec"><h4>Os mais pedidos</h4></div><div class="rail">${tops.map(p => `<button class="feat" data-a="open" data-id="${p.id}"><div class="art">${thumb(p)}</div><div class="t">${esc(p.name)}<span>${R(p.price)}</span></div></button>`).join('')}</div>`;
@@ -144,6 +165,7 @@ function trackView() {
   <div class="sum" style="text-align:left">${(o.items || []).map(t => `<div><span>${t.qty}x ${esc(t.name)}${t.options && t.options.length ? `<small style="display:block;color:var(--mut)">${esc(t.options.join(' · '))}</small>` : ''}</span><span>${R(t.unit_price * t.qty)}</span></div>`).join('')}
   ${o.fee ? `<div><span>Entrega${o.zone ? ' · ' + esc(o.zone) : ''}</span><span>${R(o.fee)}</span></div>` : ''}<div class="tot"><span>Total · ${PAYN[o.payment]}</span><span>${R(o.total)}</span></div>${o.change_for ? `<div><span>Troco para</span><span>${R(o.change_for)}</span></div>` : ''}</div>
   ${wa && o.status !== 'recusado' && !(code && !o.paid) ? `<a class="wabtn" href="${esc(wa)}" target="_blank" rel="noopener" style="margin-top:12px">Falar com a loja</a>` : ''}
+  ${o.status !== 'recusado' ? installBanner(true) : ''}
   <button class="cta" data-a="newo" style="width:100%;margin-top:12px"><span>${done || o.status === 'recusado' ? 'Fazer outro pedido' : 'Voltar ao cardápio'}</span><span>→</span></button></div></div>`;
 }
 
@@ -212,6 +234,8 @@ document.addEventListener('click', e => {
   if (a === 'place') { placeOrder(); return; }
   if (a === 'goTrack') { goTrack(b.dataset.t); return; }
   if (a === 'newo') { S.priceNote = ''; clearTimeout(pollT); S.screen = 'home'; S.trackTok = null; history.pushState(null, '', '?s=' + encodeURIComponent(SLUG)); if (S.st) render(); else boot(); return; }
+  if (a === 'instDo') { if (installEvt) { installEvt.prompt(); installEvt.userChoice.then(c => { if (c.outcome === 'accepted') ls('gf-inst-' + SLUG, 'ok'); installEvt = null; renderKeep(); }); } return; }
+  if (a === 'instNo') { ls('gf-inst-' + SLUG, 'no'); renderKeep(); return; }
   if (a === 'copypix') { const c = document.querySelector('.pixbox code'); const m = $('#pixmsg'); const done = () => { if (m) m.textContent = 'Código copiado! Cole no app do banco.'; };
     if (navigator.clipboard) navigator.clipboard.writeText(c.textContent).then(done, () => { selectText(c); if (m) m.textContent = 'Selecionado: copie e cole no banco.'; }); else { selectText(c); if (m) m.textContent = 'Selecionado: copie e cole no banco.'; } return; }
 });

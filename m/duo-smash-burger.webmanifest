@@ -1,0 +1,25 @@
+{
+ "name": "Duo Smash Burger",
+ "short_name": "Duo Smash Bu",
+ "start_url": "../loja.html?s=duo-smash-burger&app=1",
+ "scope": "../",
+ "id": "gaturamo-duo-smash-burger",
+ "display": "standalone",
+ "background_color": "#fbf8f4",
+ "theme_color": "#1c1917",
+ "lang": "pt-BR",
+ "icons": [
+  {
+   "src": "duo-smash-burger-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any maskable"
+  },
+  {
+   "src": "duo-smash-burger-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any maskable"
+  }
+ ]
+}

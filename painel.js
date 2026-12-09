@@ -3,7 +3,7 @@ const BASE = location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
 const S = { user: null, mems: [], mem: null, st: null, view: ls('gf-view') || 'cozinha', orders: [], cats: [], prods: [], costs: {}, zones: [],
   authMode: 'entrar', msg: '', busy: false, recovery: false, edit: null, invites: null, team: null, sum: null, courierFor: null };
 const ROLEN = { dono: 'Dono', gerente: 'Gerente', cozinha: 'Cozinha' };
-const VIEWS = [['cozinha', 'Cozinha', ['dono', 'gerente', 'cozinha']], ['pedidos', 'Pedidos', ['dono', 'gerente', 'cozinha']], ['cardapio', 'Cardápio', ['dono', 'gerente']], ['resumo', 'Resumo', ['dono']], ['financeiro', 'Financeiro', ['dono']], ['loja', 'Loja', ['dono']], ['equipe', 'Equipe', ['dono']]];
+const VIEWS = [['cozinha', 'Cozinha', ['dono', 'gerente', 'cozinha']], ['mesas', 'Mesas', ['dono', 'gerente', 'cozinha']], ['pedidos', 'Pedidos', ['dono', 'gerente', 'cozinha']], ['cardapio', 'Cardápio', ['dono', 'gerente']], ['resumo', 'Resumo', ['dono']], ['financeiro', 'Financeiro', ['dono']], ['loja', 'Loja', ['dono']], ['equipe', 'Equipe', ['dono']]];
 const can = v => S.mem && (VIEWS.find(x => x[0] === v) || [, , []])[2].includes(S.mem.role);
 const STN = () => ({ novo: 'Novo', preparo: (S.st && S.st.prep_label) || 'Em preparo', pronto: 'Pronto', saiu: 'Saiu para entrega', entregue: 'Entregue', recusado: 'Recusado' });
 const storeUrl = () => BASE + 'loja.html?s=' + encodeURIComponent(S.st.slug);
@@ -68,19 +68,20 @@ async function joinSubmit(e) {
 let chan = null, pollT = null, tickT = null;
 function unsub() { if (chan) { sb.removeChannel(chan); chan = null; } clearInterval(pollT); clearInterval(tickT); }
 async function openStore(m) {
-  unsub(); S.mem = m; ls('gf-store', m.store_id); S.invites = S.team = S.sum = null; F.d = null; F.modal = null;
+  unsub(); S.mem = m; ls('gf-store', m.store_id); S.invites = S.team = S.sum = null; F.d = null; F.modal = null; M.loaded = false; M.tab = null; M.screen = 'grid'; M.tabs = [];
   const { data: st, error } = await sb.from('stores').select('*').eq('id', m.store_id).single();
   if (error) { S.msg = errMsg(error); render(); return; }
   S.st = st; if (!can(S.view)) S.view = 'cozinha';
   await Promise.all([loadOrders(), loadMenu()]);
   chan = sb.channel('orders-' + st.id).on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: 'store_id=eq.' + st.id }, onOrderChange)
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'stores', filter: 'id=eq.' + st.id }, p => { Object.assign(S.st, p.new); topRefresh(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'tabs', filter: 'store_id=eq.' + st.id }, () => loadTabs().then(softRender))
     .subscribe();
   pollT = setInterval(() => loadOrders().then(() => softRender()), 20000);
   tickT = setInterval(tick, 1000);
   render();
 }
-const ORDER_SEL = 'id,number,status,channel,mode,customer_name,customer_phone,address,zone_name,subtotal,fee,discount,total,payment,paid,change_for,notes,courier,created_at,accepted_at,ready_at,dispatched_at,delivered_at,order_items(name,qty,unit_price,unit_cost,options,note)';
+const ORDER_SEL = 'id,tab_id,table_label,number,status,channel,mode,customer_name,customer_phone,address,zone_name,subtotal,fee,discount,total,payment,paid,change_for,notes,courier,created_at,accepted_at,ready_at,dispatched_at,delivered_at,order_items(name,qty,unit_price,unit_cost,options,note)';
 async function loadOrders() {
   const since = new Date(Date.now() - 36 * 3600e3).toISOString();
   const { data, error } = await sb.from('orders').select(ORDER_SEL).eq('store_id', S.st.id).or(`created_at.gte."${since}",status.in.(novo,preparo,pronto,saiu)`).order('created_at', { ascending: false }).limit(300);
@@ -131,16 +132,17 @@ function ticket(o) {
   let act = '';
   if (o.status === 'novo') act = `<button class="kb" data-a="st" data-id="${o.id}" data-to="preparo">Aceitar e preparar</button><button class="kb n" data-a="st" data-id="${o.id}" data-to="recusado">Recusar</button>`;
   else if (o.status === 'preparo') act = `<button class="kb" data-a="st" data-id="${o.id}" data-to="pronto">Marcar como pronto</button>`;
+  else if (o.status === 'pronto' && o.mode === 'mesa') act = `<button class="kb g" data-a="st" data-id="${o.id}" data-to="entregue">Levado à mesa ${esc(o.table_label || '')}</button>`;
   else if (o.status === 'pronto' && o.mode === 'retirada') act = `<button class="kb g" data-a="st" data-id="${o.id}" data-to="entregue">Cliente retirou</button>`;
   else if (o.status === 'pronto') act = S.courierFor === o.id ? `<form class="cform" data-id="${o.id}"><input class="f" name="c" placeholder="Nome do motoboy" list="couriers" required autofocus maxlength="40"><button class="kb">Saiu</button></form>` : `<button class="kb" data-a="courier" data-id="${o.id}">Despachar motoboy</button>`;
   else if (o.status === 'saiu') act = `<button class="kb g" data-a="st" data-id="${o.id}" data-to="entregue">Entregue</button>`;
   return `<div class="tk ${o.status === 'saiu' ? '' : cls}${fresh.has(o.id) ? ' newin' : ''}"><div class="th"><b>#${o.number}</b><span class="tm" data-id="${o.id}">${o.status === 'saiu' ? hhmm(o.dispatched_at || o.created_at) : mmss(s)}</span></div>
-  <div class="who">${o.channel === 'whatsapp' ? '<span class="zpb">WhatsApp</span> ' : ''}${o.payment === 'pix' ? (pixWait ? '<span class="pxw">Aguardando Pix</span> ' : '<span class="pxo">Pix pago ✓</span> ') : ''}${esc(o.customer_name)} · ${o.mode === 'entrega' ? 'Entrega · ' + esc(o.zone_name || '') : 'Retirada'}${o.payment !== 'pix' ? ' · ' + PAYN[o.payment] : ''}</div>
+  <div class="who">${o.channel === 'whatsapp' ? '<span class="zpb">WhatsApp</span> ' : ''}${o.payment === 'pix' ? (pixWait ? '<span class="pxw">Aguardando Pix</span> ' : '<span class="pxo">Pix pago ✓</span> ') : ''}${o.mode === 'mesa' ? `<span class="mesab">Mesa ${esc(o.table_label || '')}</span> garçom ${esc(o.customer_phone || '')}` : `${esc(o.customer_name)} · ${o.mode === 'entrega' ? 'Entrega · ' + esc(o.zone_name || '') : 'Retirada'}${o.payment !== 'pix' ? ' · ' + PAYN[o.payment] : ''}`}</div>
   ${o.mode === 'entrega' && o.address ? `<div class="adr">${esc(fmtAddr(o.address))}</div>` : ''}
   <ul>${(o.order_items || []).map(it => `<li><b>${it.qty}x</b>${esc(it.name)}${(it.options || []).length || it.note ? `<small>${esc([...(it.options || []).map(x => x.replace(/^[^:]+: /, '')), it.note].filter(Boolean).join(' · '))}</small>` : ''}</li>`).join('')}</ul>
   ${o.notes ? `<div class="ob">${esc(o.notes)}</div>` : ''}${o.change_for ? `<div class="ob tr">Levar troco: ${R(o.change_for - o.total)} (paga com ${R(o.change_for)})</div>` : ''}
   ${o.status === 'saiu' && o.courier ? `<div class="note" style="font-size:12.5px">Com ${esc(o.courier)}</div>` : ''}
-  <div class="ka">${act}${pixWait && o.status !== 'recusado' ? `<button class="kb n" data-a="paid" data-id="${o.id}">Confirmar Pix</button>` : ''}<button class="kb n" data-a="print" data-id="${o.id}">Comanda</button>${o.customer_phone ? `<a class="kb n" href="${esc(waUrl(o.customer_phone, 'Olá, ' + o.customer_name.split(' ')[0] + '! Aqui é da ' + S.st.name + ', sobre o seu pedido #' + o.number + '.'))}" target="_blank" rel="noopener" title="WhatsApp do cliente">Zap</a>` : ''}</div></div>`;
+  <div class="ka">${act}${pixWait && o.status !== 'recusado' ? `<button class="kb n" data-a="paid" data-id="${o.id}">Confirmar Pix</button>` : ''}<button class="kb n" data-a="print" data-id="${o.id}">Comanda</button>${o.customer_phone && o.mode !== 'mesa' ? `<a class="kb n" href="${esc(waUrl(o.customer_phone, 'Olá, ' + o.customer_name.split(' ')[0] + '! Aqui é da ' + S.st.name + ', sobre o seu pedido #' + o.number + '.'))}" target="_blank" rel="noopener" title="WhatsApp do cliente">Zap</a>` : ''}</div></div>`;
 }
 function kitchenView() {
   const col = (sts, t) => { const l = S.orders.filter(o => sts.includes(o.status)).sort((a, b) => new Date(a.created_at) - new Date(b.created_at)); return `<div class="kcol"><h3>${t}<span>${l.length}</span></h3>${l.map(ticket).join('') || '<div class="kempty">Nada aqui</div>'}</div>`; };
@@ -160,7 +162,7 @@ function ordersView() {
   const ok = l.filter(o => o.status !== 'recusado'), fat = ok.reduce((s, o) => s + o.total, 0);
   return `<div class="headrow"><div><h1>Pedidos de hoje</h1><p class="note">${pl(ok.length, 'pedido', 'pedidos')} · ${R(fat)}${ok.length ? ' · ticket médio ' + R(Math.round(fat / ok.length)) : ''}</p></div></div>
   <div class="card" style="margin-top:14px;overflow-x:auto">${l.length ? `<table class="otab"><thead><tr><th>#</th><th>Hora</th><th>Cliente</th><th>Itens</th><th>Tipo</th><th>Pagamento</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>
-  ${l.map(o => `<tr><td><b>${o.number}</b></td><td>${hhmm(o.created_at)}</td><td>${esc(o.customer_name)}<div class="note">${esc(fmtPhone(o.customer_phone))}</div></td><td>${esc((o.order_items || []).map(i => i.qty + 'x ' + i.name).join(', '))}</td><td>${o.mode === 'entrega' ? 'Entrega' + (o.zone_name ? '<div class="note">' + esc(o.zone_name) + '</div>' : '') : 'Retirada'}</td><td>${PAYN[o.payment]}${o.payment === 'pix' ? (o.paid ? ' <span class="pxo">pago</span>' : ' <span class="pxw">pendente</span>') : ''}</td><td><b>${R(o.total)}</b></td><td><span class="stb s-${o.status}">${STN()[o.status]}</span></td><td><button class="lnk" data-a="print" data-id="${o.id}">Comanda</button></td></tr>`).join('')}</tbody></table>` : '<p class="note">Nenhum pedido hoje ainda. Assim que um cliente pedir pelo link da loja, ele aparece aqui e na Cozinha.</p>'}</div>
+  ${l.map(o => `<tr><td><b>${o.number}</b></td><td>${hhmm(o.created_at)}</td><td>${esc(o.customer_name)}<div class="note">${esc(fmtPhone(o.customer_phone))}</div></td><td>${esc((o.order_items || []).map(i => i.qty + 'x ' + i.name).join(', '))}</td><td>${o.mode === 'mesa' ? 'Mesa ' + esc(o.table_label || '') : o.mode === 'entrega' ? 'Entrega' + (o.zone_name ? '<div class="note">' + esc(o.zone_name) + '</div>' : '') : 'Retirada'}</td><td>${PAYN[o.payment]}${o.payment === 'pix' ? (o.paid ? ' <span class="pxo">pago</span>' : ' <span class="pxw">pendente</span>') : ''}</td><td><b>${R(o.total)}</b></td><td><span class="stb s-${o.status}">${STN()[o.status]}</span></td><td><button class="lnk" data-a="print" data-id="${o.id}">Comanda</button></td></tr>`).join('')}</tbody></table>` : '<p class="note">Nenhum pedido hoje ainda. Assim que um cliente pedir pelo link da loja, ele aparece aqui e na Cozinha.</p>'}</div>
   ${linkCard()}`;
 }
 function linkCard() { const u = storeUrl(); return `<div class="card linkc" style="margin-top:14px"><div><h2>Link da sua loja</h2><p class="note">Coloque na bio do Instagram, no status do WhatsApp e imprima o QR Code no balcão e nas embalagens.</p><div class="cpy"><input class="f" readonly value="${esc(u)}" id="slink"><button class="btn" data-a="copy" data-t="slink">Copiar</button></div><div class="row" style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><a class="btn alt" href="${esc(u)}" target="_blank" rel="noopener">Abrir loja</a><button class="btn alt" data-a="printqr">Imprimir QR Code</button></div></div><div class="qrbox">${qrSvg(u, 150)}</div></div>`; }
@@ -264,7 +266,7 @@ function summaryView() {
   const tops = Object.entries(top).sort((a, b) => b[1].q - a[1].q).slice(0, 8);
   const days = [...Array(14)].map((_, i) => { const d = new Date(Date.now() - (13 - i) * 864e5); return [d, fat(day(d))]; }); const mx = Math.max(1, ...days.map(d => d[1]));
   const pend = S.orders.filter(o => o.payment === 'pix' && !o.paid && o.status !== 'recusado');
-  const chan = { pix: 0, card: 0, cash: 0 }; d30.forEach(o => chan[o.payment] += o.total);
+  const chan = { pix: 0, card: 0, cash: 0, conta: 0 }; d30.forEach(o => chan[o.payment] += o.total);
   return `<div class="headrow"><div><h1>Resumo</h1><p class="note">Pedidos feitos pelo seu link nos últimos 30 dias. Valores incluem a taxa de entrega e não contam pedidos recusados. O lucro estimado usa só os produtos (sem taxa de entrega) e o custo que você cadastrou.</p></div><button class="btn alt" data-a="reSum">Atualizar</button></div>
   <div class="kpis">${kpi('Hoje', today, fat(yd))}${kpi('Últimos 7 dias', d7)}${kpi('Últimos 30 dias', d30)}${hasCost ? `<div class="kpi"><div class="note">Sobra após custo dos produtos (30 dias)</div><b>${R(sub(d30) - cost(d30))}</b><div class="note">${sub(d30) ? Math.round((sub(d30) - cost(d30)) / sub(d30) * 100) : 0}% das vendas, antes de aluguel, equipe e outras despesas</div></div>` : `<div class="kpi"><div class="note">Lucro estimado</div><b>—</b><div class="note">Preencha o custo dos produtos no Cardápio</div></div>`}</div>
   ${pend.length ? `<div class="card warnc" style="margin-top:14px"><b>${pl(pend.length, 'Pix aguardando confirmação', 'Pix aguardando confirmação')}</b> · ${R(pend.reduce((s, o) => s + o.total, 0))}<div class="note">${pend.map(o => '#' + o.number).join(', ')}: confira no banco e confirme na Cozinha.</div></div>` : ''}
@@ -289,12 +291,12 @@ function body() {
   if (!S.user || S.recovery) return authView();
   if (!S.st || S.joining) return joinView();
   const v = can(S.view) ? S.view : 'cozinha';
-  return topbar() + `<main class="v-${v}">${{ cozinha: kitchenView, pedidos: ordersView, cardapio: menuView, loja: storeView, equipe: teamView, resumo: summaryView, financeiro: finView }[v]()}</main>`;
+  return topbar() + `<main class="v-${v}">${{ cozinha: kitchenView, mesas: mesasView, pedidos: ordersView, cardapio: menuView, loja: storeView, equipe: teamView, resumo: summaryView, financeiro: finView }[v]()}</main>`;
 }
 function render() { const y = scrollY; const a = document.activeElement; $('#app').innerHTML = body(); scrollTo(0, y); }
 function softRender() { // não atrapalhar quem está digitando
   const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) { topRefresh(); return; }
-  if (S.view === 'cozinha' || S.view === 'pedidos') render(); else topRefresh();
+  if (['cozinha', 'pedidos', 'mesas'].includes(S.view)) render(); else topRefresh();
 }
 let toastT; function toast(t) { let el = $('#toast'); el.classList.remove('undo'); el.textContent = t; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2200); }
 function undoToast(t, id, back) { const el = $('#toast'); el.innerHTML = `<span>${esc(t)}</span><button data-a="undo" data-id="${id}" data-to="${back}">Desfazer</button>`; el.classList.add('on', 'undo'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on', 'undo'), 7000); }
